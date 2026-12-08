@@ -3,7 +3,7 @@ const ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './Gemini_Generated_Image_9q6oaj9q6oaj9q6o.jpeg'
+  'launchericon-512x512.png'
 ];
 
 self.addEventListener('install', (e) => {
