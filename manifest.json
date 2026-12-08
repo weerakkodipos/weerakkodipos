@@ -1,6 +1,6 @@
 {
-  "name": "Weerakkodi POS",
-  "short_name": "WeerakkodiPOS",
+  "name": "WD Sales",
+  "short_name": "WD Sales",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
