@@ -108,7 +108,7 @@ function vSale(){
 function keepFocus(fn){const v=fn();$("#app").innerHTML=v;const e=$("#q");if(e){e.focus();e.setSelectionRange(q.length,q.length)}}
 function addCart(id){const p=db.products.find(x=>x.id==id);const l=cart.find(i=>i.pid==id);if(l)l.qty++;else cart.push({pid:id,name:p.name,qty:1,free:0,price:p.price,disc:0});render()}
 function addRet(){const id=$("#rp").value;if(!id)return;const p=db.products.find(x=>x.id==id),l=rets.find(r=>r.pid==id);if(l)l.qty++;else rets.push({pid:p.id,name:p.name,qty:1,price:p.price,restock:true});render()}
-async function pullSeq(){try{const r=await Promise.race([api("/api/database/records/settings?limit=1"),new Promise((_,j)=>setTimeout(j,2500))]),c=r&&r[0]&&r[0].counters;if(c){db.seq=Math.max(db.seq,+c.seq||1);db.pseq=Math.max(db.pseq,+c.pseq||1)}}catch(e){}}
+async function pullSeq(){try{const d=await Promise.race([sheetCall({action:"pull"}),new Promise((_,j)=>setTimeout(j,2500))]),r=d.tables&&d.tables.settings,c=r&&r[0]&&r[0].counters;if(c){db.seq=Math.max(db.seq,+c.seq||1);db.pseq=Math.max(db.pseq,+c.pseq||1)}}catch(e){}}
 function salePre(){const k=calc(),pd=paid===""?k.tot:Math.min(Math.max(+paid||0,0),k.tot),due=rnd(k.tot-pd-k.cn);
  if(due>0&&!cust){alert("Credit sale needs a customer selected");return null}
  if(k.cn>0&&!cust){alert("Returns are more than the bill. Select a customer so the extra credit stays on their account.");return null}
@@ -166,7 +166,7 @@ function printInv(inv,w0){
 
 /* SETTINGS */
 function vSet(){const S=db.settings,f=(id,l,v,ph="",t="text")=>`<div style="margin-bottom:10px"><label class="mu">${l}</label><br><input id="${id}" type="${t}" value="${esc(v)}" placeholder="${ph}" style="width:100%"></div>`;
- return cloudCard()+`<div class="card" style="max-width:640px"><b>Company details (printed on invoices)</b><div style="margin-top:12px">
+ return sheetCard()+`<div class="card" style="max-width:640px"><b>Company details (printed on invoices)</b><div style="margin-top:12px">
  ${f("sn","Supplier's name",S.name)}${f("sg","Authorized distributor for (top line, optional)",S.auth,"Darley Butler & Co. Ltd")}${f("sr","Supplier's TIN",S.reg)}
  <div style="margin-bottom:10px"><label class="mu">Address</label><br><textarea id="sa" rows="2" style="width:100%;padding:7px 9px;border:1px solid var(--bd);border-radius:6px;font:inherit">${esc(S.addr)}</textarea></div>
  ${f("sp","Telephone No",S.phone)}<div class="row"><div style="flex:1">${f("ss","Sales rep name",S.rep)}</div><div style="flex:1">${f("st","Sales rep TP",S.reptp)}</div></div>
@@ -328,7 +328,7 @@ function addExp(){const a=+$("#ea").value;if(!(a>0))return alert("Enter an amoun
 function delExp(id){if(confirm("Delete this expense?")){db.expenses=db.expenses.filter(e=>e.id!=id);save();render()}}
 
 function backup(){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:"application/json"}));a.download="pos-backup-"+new Date().toISOString().slice(0,10)+".json";a.click()}
-function restore(el){const f=el.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!d||!Array.isArray(d.products))throw 0;if(confirm("Replace current data with this backup?"+(au?"\n\nCloud sync is on: records that are still in the cloud will be merged back in.":""))){db=norm(d);db.snap={};fixSeq();save();render()}}catch(e){alert("Invalid backup file")}el.value=""};r.readAsText(f)}
+function restore(el){const f=el.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!d||!Array.isArray(d.products))throw 0;if(confirm("Replace current data with this backup?"+(au?"\n\nSheet sync is on: records that are still in the Sheet will be merged back in.":""))){db=norm(d);db.snap={};fixSeq();save();render()}}catch(e){alert("Invalid backup file")}el.value=""};r.readAsText(f)}
 
 /* CUSTOMER LOCATION */
 const mapUrl=l=>{l=(l||"").trim();if(!l)return"";if(/^https?:/i.test(l))return l;if(/^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(l))return"https://www.google.com/maps?q="+l.replace(/\s/g,"");return"https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(l)};
@@ -370,19 +370,27 @@ function saveMb(){const M=mbs;if(!M.items.length)return alert("Add at least one 
  db.invoices.unshift({id:uid(),no,date:dt.toISOString(),cust:c?c.name:"Walk-in",custId:c?c.id:"",so:"",method:M.pm,chq:M.pm=="cheque"?M.chq:"",items:M.items.map(i=>{const p=db.products.find(x=>x.id==i.pid)||{};return{...i,rp:p.rp||0,cost:p.cost||0}}),sub,disc,supply,ret:0,tax,taxRate:+db.settings.tax||0,total:tot,paid:pd,due});
  db.invoices.sort((a,b)=>a.date<b.date?1:-1);mbClose();save();render()}
 
-/* CLOUD SYNC (InsForge) */
-const CF={url:"https://d5xactx5.ap-southeast.insforge.app",anon:"anon_f907358caa0eb5f29709015f65023c473a21dd16cf1ecee9b403db5918f0b6ad"};
-let au=null;try{au=JSON.parse(localStorage.getItem("pos_auth"))}catch(e){}
+/* SHEET SYNC (Google Sheet + Apps Script) */
+let au=null;try{au=JSON.parse(localStorage.getItem("pos_sheet"))}catch(e){}
 let sst="",syncing=false,timer=null,lastS=0,_u=Math.floor(Math.random()*1000);
 const uid=()=>Date.now()*1000+(_u=(_u+1)%1000);
-const saveAu=()=>{try{au?localStorage.setItem("pos_auth",JSON.stringify(au)):localStorage.removeItem("pos_auth")}catch(e){}};
-const cloudTxt=()=>au?"● "+(sst||"Cloud sync on"):"○ Cloud sync off";
-async function raw(p,o={},tok){const r=await fetch(CF.url+p,{...o,headers:{"Content-Type":"application/json",Authorization:"Bearer "+(tok||CF.anon),...(o.headers||{})}});const t=await r.text();let d=null;try{d=t?JSON.parse(t):null}catch(e){}
- if(!r.ok){const e=new Error((d&&(d.message||d.error))||"HTTP "+r.status);e.status=r.status;throw e}return d}
-async function refreshTok(){if(!au||!au.refreshToken)throw Object.assign(new Error("Signed out"),{status:401});const d=await raw("/api/auth/refresh?client_type=desktop",{method:"POST",body:JSON.stringify({refreshToken:au.refreshToken})});au={...au,accessToken:d.accessToken,refreshToken:d.refreshToken||au.refreshToken};saveAu()}
-async function api(p,o){if(!au)throw new Error("Not signed in");try{return await raw(p,o,au.accessToken)}catch(e){if(e.status!==401)throw e;await refreshTok();return await raw(p,o,au.accessToken)}}
-async function getAll(ep){let out=[],off=0;for(;;){const r=await api(`/api/database/records/${ep}?limit=1000&offset=${off}`);if(!r||!r.length)break;out=out.concat(r);off+=r.length;if(off>200000)break}return out}
-const up=(ep,rows)=>rows.length?api(`/api/database/records/${ep}`,{method:"POST",headers:{Prefer:"resolution=merge-duplicates"},body:JSON.stringify(rows)}):0;
+const saveAu=()=>{try{au?localStorage.setItem("pos_sheet",JSON.stringify(au)):localStorage.removeItem("pos_sheet")}catch(e){}};
+const cloudTxt=()=>au?"● "+(sst||"Sheet sync on"):"○ Sheet sync off";
+/* One pull per sync, cached: Apps Script calls take 2-5s each, so never pull once per table. */
+let _pullCache=null,_pullPromise=null;
+async function sheetCall(body){
+ if(!au||!au.url)throw new Error("Sheet sync is not connected");
+ const r=await fetch(au.url,{method:"POST",headers:{"Content-Type":"text/plain"},body:JSON.stringify({secret:au.secret,...body})});
+ const t=await r.text();let d=null;try{d=t?JSON.parse(t):null}catch(e){}
+ if(!r.ok)throw new Error("Sheet sync failed (HTTP "+r.status+")");
+ if(d&&d.error)throw new Error(d.error);
+ return d}
+async function pullAll(){
+ if(_pullCache)return _pullCache;
+ if(!_pullPromise)_pullPromise=sheetCall({action:"pull"}).then(d=>{_pullCache=d;_pullPromise=null;return d});
+ return _pullPromise}
+async function getAll(ep){const d=await pullAll();return(d.tables&&d.tables[ep])||[]}
+const up=(ep,rows)=>rows.length?sheetCall({action:"upsert",table:ep,rows}):0;
 const st=o=>JSON.stringify(o,(k,v)=>v&&typeof v==="object"&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a<b?-1:a>b?1:0)):v);
 const SP={
  products:{ep:"products",dl:["stock"],loc:()=>db.products,set:a=>db.products=a,
@@ -407,7 +415,7 @@ const SP={
   from:r=>({id:+r.id,date:String(r.exp_date).slice(0,10),cat:r.category,note:r.note||"",amount:+r.amount||0})},
  settings:{ep:"settings",nodel:1,rf:()=>!db.settings.addr&&!db.settings.phone&&!db.settings.reg,loc:()=>[{id:"me",data:db.settings,counters:{seq:db.seq,pseq:db.pseq}}],
   set:a=>{const x=a[0];if(x){const k=x.counters||{};Object.assign(db.settings,x.data);db.seq=Math.max(db.seq,+k.seq||1);db.pseq=Math.max(db.pseq,+k.pseq||1)}},
-  un:r=>({...r,id:"me"}),push:rows=>up("settings",rows.map(r=>({data:r.data,counters:r.counters,updated_at:new Date().toISOString()}))),
+  un:r=>({...r,id:"me"}),push:rows=>up("settings",rows.map(r=>({id:r.id||"me",data:r.data,counters:r.counters,updated_at:new Date().toISOString()}))),
   to:x=>({id:"me",data:x.data,counters:x.counters}),from:r=>({id:"me",data:r.data,counters:r.counters})}};
 /* field-level 3-way merge: stock and balance are merged as +/- changes, so two devices selling the same item never overwrite each other */
 function mrg(S,l,r,s){const b=JSON.parse(s),ll=S.from(S.to(l)),o=S.from(r);for(const f in ll){if(st(ll[f])==st(b[f]))continue;o[f]=S.dl.includes(f)?rnd((+o[f]||0)+(+ll[f]||0)-(+b[f]||0)):ll[f]}return o}
@@ -419,7 +427,7 @@ function migrate(){const pm={},cm={};
 function queueSync(){if(!au)return;clearTimeout(timer);timer=setTimeout(()=>syncNow(1),2500)}
 async function syncNow(force){
  if(!au||syncing||(!force&&Date.now()-lastS<10000))return;
- syncing=true;lastS=Date.now();sst="Syncing…";nav();let changed=false,skip="";
+ syncing=true;lastS=Date.now();sst="Syncing…";nav();_pullCache=null;_pullPromise=null;let changed=false,skip="";
  try{
   migrate();const snap=db.snap||{},ns={};
   for(const [k,S] of Object.entries(SP)){try{
@@ -433,27 +441,25 @@ async function syncNow(force){
     if(keep){out.push(keep);nsnap[id]=nz(S.to(keep))}
    }
    for(let i=0;i<push.length;i+=200){const part=push.slice(i,i+200);await(S.push?S.push(part):up(S.ep,part))}
-   if(!S.nodel)for(const id of del)await api(`/api/database/records/${S.ep}?id=eq.${encodeURIComponent(id)}`,{method:"DELETE"});
+   if(!S.nodel&&del.length)await sheetCall({action:"delete",table:S.ep,ids:del});
    S.set(out);ns[k]=nsnap;
-  }catch(e){if(S.opt&&e.status!==401&&!(e instanceof TypeError)){ns[k]=snap[k]||{};skip=k;continue}throw e}
+  }catch(e){if(S.opt&&!(e instanceof TypeError)){ns[k]=snap[k]||{};skip=k;continue}throw e}
   }
   db.snap=ns;fixSeq();
   persist();sst="Synced "+new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})+(skip?" ("+skip+" table missing)":"")+(dupNos().size?" - DUPLICATE invoice numbers, check Invoices":"");
- }catch(e){if(e.status===401){au=null;saveAu();sst="";alert("Cloud session expired. Please sign in again.")}else sst=e instanceof TypeError?"Offline - will retry":/pay_method|cheque_no|location|voided|chq_status|is_return|restock|cost/.test(e.message)?"Run the new SQL in InsForge (new columns)":"Sync error: "+e.message}
+ }catch(e){sst=e instanceof TypeError?"Offline - will retry":"Sync error: "+e.message}
  syncing=false;const a=document.activeElement;
  if(changed&&!cart.length&&!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))render();else nav();
 }
-async function authDo(mode){
- const em=$("#ce").value.trim(),pw=$("#cp2").value;if(!em||!pw)return alert("Enter email and password");
- try{let d;
-  if(mode=="up"){d=await raw("/api/auth/users?client_type=desktop",{method:"POST",body:JSON.stringify({email:em,password:pw})});
-   if(d.requireEmailVerification||!d.accessToken){const c=prompt("Enter the 6-digit code emailed to "+em);if(!c)return;d=await raw("/api/auth/email/verify?client_type=desktop",{method:"POST",body:JSON.stringify({email:em,otp:c.trim()})})}}
-  else d=await raw("/api/auth/sessions?client_type=desktop",{method:"POST",body:JSON.stringify({method:"password",email:em,password:pw})});
-  au={email:em,accessToken:d.accessToken,refreshToken:d.refreshToken};saveAu();render();syncNow(1)
- }catch(e){alert(e instanceof TypeError?"Cannot reach the cloud (check internet).":e.message)}}
-function signOut(){if(!confirm("Sign out? Data stays on this device."))return;au=null;saveAu();sst="";db.snap={};persist();render()}
-function cloudCard(){return au?`<div class="card" style="max-width:640px"><b>Cloud sync</b><p class="mu">Signed in as ${esc(au.email)}<br>${esc(sst||"")}</p><div class="row"><button class="b g" onclick="syncNow(1)">Sync now</button><button class="b r" onclick="signOut()">Sign out</button></div></div>`
- :`<div class="card" style="max-width:640px"><b>Cloud sync (PC + phone)</b><p class="mu">Use the same email and password on every device to share one set of data.</p><div class="row"><input id="ce" type="email" placeholder="Email" style="flex:1"><input id="cp2" type="password" placeholder="Password" style="flex:1"></div><div class="row"><button class="b" onclick="authDo('in')">Sign in</button><button class="b g" onclick="authDo('up')">Create account</button></div></div>`}
+async function sheetConnect(){
+ const url=$("#su").value.trim(),sec=$("#ss2").value.trim();
+ if(!url||!sec)return alert("Paste the web app URL and the secret from the Apps Script file.");
+ au={url,secret:sec};saveAu();
+ try{sst="Connecting…";render();await sheetCall({action:"pull"});sst="Sheet sync on";render();syncNow(1)}
+ catch(e){au=null;saveAu();sst="";alert(e instanceof TypeError?"Cannot reach the Sheet (check internet and that the web app is deployed).":e.message);render()}}
+function sheetDisconnect(){if(!confirm("Disconnect Sheet sync? Data stays on this device."))return;au=null;saveAu();sst="";db.snap={};persist();render()}
+function sheetCard(){return au?`<div class="card" style="max-width:640px"><b>Sheet sync</b><p class="mu">Connected to Google Sheet<br>${esc(sst||"")}</p><div class="row"><button class="b g" onclick="syncNow(1)">Sync now</button><button class="b r" onclick="sheetDisconnect()">Disconnect</button></div></div>`
+ :`<div class="card" style="max-width:640px"><b>Sheet sync (PC + phone)</b><p class="mu">Sync through your own Google Sheet. Paste the Apps Script web app URL and the secret from the top of the script file. Use the same URL and secret on every device.</p><div class="row"><input id="su" placeholder="Web app URL (https://script.google.com/...)" style="flex:1"><input id="ss2" placeholder="Secret" style="flex:1"></div><div class="row"><button class="b g" onclick="sheetConnect()">Connect</button></div></div>`}
 setInterval(()=>syncNow(),60000);addEventListener("online",()=>syncNow(1));addEventListener("focus",()=>syncNow());
 {let ch=0;db.invoices.forEach(v=>{if(!v.id){v.id=uid();ch=1}});if(ch)persist()}
 if(au)syncNow(1);
