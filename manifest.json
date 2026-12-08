@@ -8,7 +8,7 @@
   "theme_color": "#0d6efd",
   "icons": [
     {
-      "src": "./launchericon-512x512.png",
+      "src": "launchericon-512x512.png",
       "sizes": "512x512",
       "type": "image/png"
     }
