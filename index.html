@@ -1,11 +1,6 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>Weerakkodi Distributors POS</title>
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0f3433"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="./manifest.json"><script>
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js')
-      .then(() => console.log('Service Worker Registered'));
-  }
-</script>
+<html lang="en"><head><meta charset="utf-8"><title>Login</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0f3433"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
 <style>
 :root{--ink:#0f3433;--tl:#17696a;--tl2:#e3f0ef;--am:#f4a30a;--bg:#eef2f1;--card:#fff;--tx:#16262a;--mu:#62767a;--bd:#d8e2e1;--rd:#c0392b}
 *{box-sizing:border-box}body{margin:0;font:14px/1.45 "Segoe UI Variable","Segoe UI",system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--tx);font-variant-numeric:tabular-nums}
@@ -69,6 +64,48 @@ function norm(d){if(!d||typeof d!="object"||Array.isArray(d))d={};
 function fixSeq(){const mx=db.invoices.reduce((a,v)=>/^\d+$/.test(v.no)?Math.max(a,+v.no):a,0),mp=db.invoices.reduce((a,v)=>{const k=/^PAY(\d+)$/.exec(String(v.no));return k?Math.max(a,+k[1]):a},0);db.seq=Math.max(db.seq,mx+1);db.pseq=Math.max(db.pseq,mp+1)}
 let db;try{db=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 db=norm(db);fixSeq();
+/* LOGIN: nothing of the app is drawn until the person logs in. The username and password are checked by the Google Sheet script. */
+const SHEET_URL="https://script.google.com/macros/s/AKfycbwVgBZWH0clpmMAYrTSBOkxYgGpXCNiPxgodovG708v6Hi8iOfW_9r7tr_X1E3z6DDz/exec";
+const LKEY="pos_lock",LOCK_MIN=30;let locked=true,lkFails=0,lastAct=Date.now();
+try{locked=sessionStorage.getItem("pos_in")!=="1"}catch(e){}
+const lockCfg=()=>{try{return JSON.parse(localStorage.getItem(LKEY))}catch(e){return null}};
+async function hashPw(pw,salt){const enc=new TextEncoder();
+ if(window.crypto&&crypto.subtle){const k=await crypto.subtle.importKey("raw",enc.encode(pw),"PBKDF2",false,["deriveBits"]),b=await crypto.subtle.deriveBits({name:"PBKDF2",salt:enc.encode(salt),iterations:100000,hash:"SHA-256"},k,256);return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
+ let a=5381;for(const c of salt+pw)a=((a<<5)+a+c.charCodeAt(0))|0;return"w"+a}
+const newSalt=()=>Math.random().toString(36).slice(2)+Date.now().toString(36);
+function showLock(){
+ document.title="Login";const sh=document.querySelector(".shell");if(sh)sh.style.display="none";
+ if(document.getElementById("lk"))return;
+ for(const id of["app","side","top"]){const e=document.getElementById(id);if(e)e.innerHTML=""}
+ const md=document.getElementById("md");if(md)md.remove();
+ const d=document.createElement("div");d.id="lk";
+ d.style.cssText="position:fixed;inset:0;background:#0f3433;display:flex;align-items:center;justify-content:center;padding:16px;z-index:100";
+ d.innerHTML=`<form class="card" style="width:min(380px,100%);margin:0" onsubmit="lkGo();return false"><b style="font-size:19px">Login</b><p class="mu" style="margin:6px 0 14px">Enter your username and password.</p>
+ <input id="lu" placeholder="Username" autocomplete="username" autocapitalize="none" style="width:100%;margin-bottom:10px">
+ <input id="lp" type="password" placeholder="Password" autocomplete="current-password" style="width:100%;margin-bottom:10px">
+ <button class="b g" type="submit" style="width:100%">Login</button><div id="lm" class="low" style="margin:10px 0 4px;min-height:20px"></div><div class="mu" style="font-size:12px">The first login on a device needs internet.</div></form>`;
+ document.body.appendChild(d);const u=document.getElementById("lu");if(u)u.focus()}
+async function lkGo(){const u=$("#lu").value.trim().toLowerCase(),p=$("#lp").value,say=t=>{const e=document.getElementById("lm");if(e)e.textContent=t};
+ if(!u||!p)return say("Enter your username and password");
+ const cfg=lockCfg();
+ // same device, already logged in before: check against the saved copy (works without internet)
+ if(cfg&&au&&au.token&&cfg.u===u&&await hashPw(p,cfg.salt)===cfg.h){lkFails=0;return unlock()}
+ if(!/^https:\/\/script\.google\.com\//.test(SHEET_URL))return say("This copy is not connected to a sheet yet. Ask the person who set it up.");
+ say("Checking... (the first time can take up to 10 seconds)");
+ try{
+  const r=await post(SHEET_URL,{op:"login",u,p}),salt=newSalt();
+  try{localStorage.setItem(LKEY,JSON.stringify({u,salt,h:await hashPw(p,salt)}))}catch(e){}
+  const first=!localStorage.getItem("pos_linked");au={url:SHEET_URL,token:r.token,email:u};saveAu();
+  if(first){db.snap={};persist();try{localStorage.setItem("pos_linked","1")}catch(e){}}
+  lkFails=0;unlock()
+ }catch(e){
+  if(e instanceof TypeError)return say(cfg&&cfg.u===u?"Wrong password, or no internet to check it":"Could not reach the sheet. The first login on a device needs internet. If the internet is fine, deploy the Apps Script again with Who has access = Anyone.");
+  lkFails++;say(e.message);await new Promise(r=>setTimeout(r,Math.min(lkFails,5)*800))}}
+function unlock(){locked=false;try{sessionStorage.setItem("pos_in","1")}catch(e){}const d=document.getElementById("lk");if(d)d.remove();const sh=document.querySelector(".shell");if(sh)sh.style.display="";lastAct=Date.now();render();if(au)syncNow(1)}
+function lock(){locked=true;try{sessionStorage.removeItem("pos_in")}catch(e){}render()}
+function lockCard(){return `<div class="card" style="max-width:640px"><b>Account</b><p class="mu">The app locks by itself after ${LOCK_MIN} minutes of no use. To change a password, the owner changes it in the Apps Script (USERS list).</p><div class="row"><button class="b q" onclick="lock()">Lock now</button><button class="b r" onclick="devLogout()">Log out of this device</button></div></div>`}
+["click","keydown","touchstart"].forEach(ev=>addEventListener(ev,()=>{lastAct=Date.now()},{passive:true}));
+const autoLock=()=>{if(!locked&&Date.now()-lastAct>LOCK_MIN*60000)lock()};setInterval(autoLock,20000);
 let tab="sale",cart=[],cust="",disc=0,paid="",q="";
 const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){alert("Save failed: "+e)}};
 const save=()=>{persist();queueSync()};
@@ -78,14 +115,14 @@ const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&g
 const m=n=>"Rs. "+(+n||0).toLocaleString("en-LK",{minimumFractionDigits:2,maximumFractionDigits:2});
 const tabs=[["sale","Sale"],["products","Products"],["customers","Customers"],["invoices","Invoices"],["expenses","Expenses"],["reports","Reports"],["settings","Settings"]];
 const ic={sale:'<path d="M3 5h2.2l2 10h9.8l2-7.5H6"/><circle cx="9.5" cy="19" r="1.4"/><circle cx="16.5" cy="19" r="1.4"/>',products:'<path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="m3 7.5 9 4.5 9-4.5M12 12v9"/>',customers:'<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.6 2.7-6 6-6s6 2.4 6 6"/><path d="M16 5.2a3 3 0 0 1 0 5.6M18 14.4c2 .7 3 2.6 3 5.6"/>',invoices:'<path d="M6 3h8.5L19 7.5V21H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/>',expenses:'<path d="M3 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 7l12-3v3M16 14h3"/>',reports:'<path d="M4 20V11M10 20V4M16 20v-6M22 20H2"/>',settings:'<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'};
-function nav(){
+function nav(){if(locked)return;
  const td=new Date().toDateString(),ts=db.invoices.filter(v=>!v.payment&&!v.voided&&new Date(v.date).toDateString()==td).reduce((a,v)=>a+v.total,0);
  document.title=(db.settings.name||"POS")+" POS";
  $("#side").innerHTML=`<div class="brand"><svg viewBox="0 0 40 40"><path d="M4 9h18v18H4zM22 14h7l6 7v6H22"/><circle cx="11" cy="29" r="3.5"/><circle cx="29" cy="29" r="3.5"/></svg><div><b>${esc(db.settings.name||"POS")}</b><span>Billing &amp; stock</span></div></div>`
  +tabs.map(t=>`<button class="${tab==t[0]?"on":""}" onclick="tab='${t[0]}';render()"><svg viewBox="0 0 24 24">${ic[t[0]]}</svg>${t[1]}</button>`).join("")
- +`<div class="today"><span>Today’s sales</span><b>${m(ts)}</b><span class="cl" onclick="tab='settings';render()">${cloudTxt()}</span></div>`;
+ +`<div class="today"><span>Today’s sales</span><b>${m(ts)}</b><span class="cl" onclick="tab='settings';render()">${cloudTxt()}</span><span class="cl" onclick="lock()">Lock</span></div>`;
  $("#top").innerHTML=`<h2>${tabs.find(t=>t[0]==tab)[1]}</h2><span class="mu">${new Date().toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</span>`}
-function render(){nav();$("#app").innerHTML=({sale:vSale,products:vProd,customers:vCust,invoices:vInv,reports:vRep,expenses:vExp,settings:vSet})[tab]()}
+function render(){if(locked){if(!document.getElementById("lk"))showLock();return}nav();$("#app").innerHTML=({sale:vSale,products:vProd,customers:vCust,invoices:vInv,reports:vRep,expenses:vExp,settings:vSet})[tab]()}
 
 /* SALE */
 let ret=0,rets=[],so="",pm="cash",chq="",cob=0;
@@ -113,7 +150,7 @@ function vSale(){
 function keepFocus(fn){const v=fn();$("#app").innerHTML=v;const e=$("#q");if(e){e.focus();e.setSelectionRange(q.length,q.length)}}
 function addCart(id){const p=db.products.find(x=>x.id==id);const l=cart.find(i=>i.pid==id);if(l)l.qty++;else cart.push({pid:id,name:p.name,qty:1,free:0,price:p.price,disc:0});render()}
 function addRet(){const id=$("#rp").value;if(!id)return;const p=db.products.find(x=>x.id==id),l=rets.find(r=>r.pid==id);if(l)l.qty++;else rets.push({pid:p.id,name:p.name,qty:1,price:p.price,restock:true});render()}
-async function pullSeq(){try{const d=await Promise.race([sheetCall({action:"pull"}),new Promise((_,j)=>setTimeout(j,2500))]),r=d.tables&&d.tables.settings,c=r&&r[0]&&r[0].counters;if(c){db.seq=Math.max(db.seq,+c.seq||1);db.pseq=Math.max(db.pseq,+c.pseq||1)}}catch(e){}}
+async function pullSeq(){try{const r=await Promise.race([api("/api/database/records/settings?limit=1"),new Promise((_,j)=>setTimeout(j,2500))]),c=r&&r[0]&&r[0].counters;if(c){db.seq=Math.max(db.seq,+c.seq||1);db.pseq=Math.max(db.pseq,+c.pseq||1)}}catch(e){}}
 function salePre(){const k=calc(),pd=paid===""?k.tot:Math.min(Math.max(+paid||0,0),k.tot),due=rnd(k.tot-pd-k.cn);
  if(due>0&&!cust){alert("Credit sale needs a customer selected");return null}
  if(k.cn>0&&!cust){alert("Returns are more than the bill. Select a customer so the extra credit stays on their account.");return null}
@@ -171,7 +208,7 @@ function printInv(inv,w0){
 
 /* SETTINGS */
 function vSet(){const S=db.settings,f=(id,l,v,ph="",t="text")=>`<div style="margin-bottom:10px"><label class="mu">${l}</label><br><input id="${id}" type="${t}" value="${esc(v)}" placeholder="${ph}" style="width:100%"></div>`;
- return sheetCard()+`<div class="card" style="max-width:640px"><b>Company details (printed on invoices)</b><div style="margin-top:12px">
+ return cloudCard()+lockCard()+`<div class="card" style="max-width:640px"><b>Company details (printed on invoices)</b><div style="margin-top:12px">
  ${f("sn","Supplier's name",S.name)}${f("sg","Authorized distributor for (top line, optional)",S.auth,"Darley Butler & Co. Ltd")}${f("sr","Supplier's TIN",S.reg)}
  <div style="margin-bottom:10px"><label class="mu">Address</label><br><textarea id="sa" rows="2" style="width:100%;padding:7px 9px;border:1px solid var(--bd);border-radius:6px;font:inherit">${esc(S.addr)}</textarea></div>
  ${f("sp","Telephone No",S.phone)}<div class="row"><div style="flex:1">${f("ss","Sales rep name",S.rep)}</div><div style="flex:1">${f("st","Sales rep TP",S.reptp)}</div></div>
@@ -209,10 +246,17 @@ function saveProd(id){const p=db.products.find(x=>x.id==id),g=k=>$("#p_"+k).valu
 function delProd(id){if(confirm("Delete product? Old invoices keep their name and cost.")){freezeCost(id);db.products=db.products.filter(p=>p.id!=id);save();render()}}
 
 /* CUSTOMERS */
-function vCust(){return `<div class="card"><div class="row"><input id="cn" placeholder="Shop / customer name" style="flex:1"><input id="cp" placeholder="Phone"><input id="ca" placeholder="Address" style="flex:1"><input id="ct" placeholder="TIN"><input id="cl" placeholder="Place of supply"><input id="cg" placeholder="Location (map link / lat,lng)" style="flex:1;min-width:200px"><button class="b s q" onclick="gps('cg')">Use my GPS</button><button class="b" onclick="addCust()">Add customer</button></div>
- <table><tr><th>Name</th><th>Phone</th><th>Place</th><th class="n">Outstanding</th><th></th></tr>
- ${db.customers.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.phone)}</td><td>${esc(c.place||c.address)}</td><td class="n ${c.balance>0?"low":""}">${m(c.balance)}</td><td><button class="b g s" onclick="recvPay(${c.id})">Receive payment</button> <button class="b s" onclick="stmt(${c.id})">Statement</button> ${c.loc?`<button class="b s" onclick="openMap(${c.id})">Map</button> `:""}<button class="b q s" onclick="editCust(${c.id})">Edit</button> <button class="b r s" onclick="delCust(${c.id})">Del</button></td></tr>`).join("")}</table></div>`}
-function addCust(){const n=$("#cn").value.trim();if(!n)return alert("Enter name");db.customers.push({id:uid(),name:n,phone:$("#cp").value.trim(),address:$("#ca").value.trim(),tin:$("#ct").value.trim(),place:$("#cl").value.trim(),loc:$("#cg").value.trim(),balance:0});save();render()}
+let rtf="";
+const rkey=s=>String(s||"").trim().toLowerCase();
+const routeNames=()=>{const m=new Map();db.customers.forEach(c=>{const k=rkey(c.route);if(k&&!m.has(k))m.set(k,String(c.route).trim())});return[...m.values()].sort((a,b)=>a.localeCompare(b))};
+const routeList=r=>db.customers.filter(c=>rkey(c.route)==rkey(r)).sort((a,b)=>(a.rno||9999)-(b.rno||9999)||String(a.name).localeCompare(b.name));
+function vCust(){if(rtf&&!routeList(rtf).length)rtf="";
+ const R=routeNames(),rows=rtf?routeList(rtf):db.customers,withLoc=rows.filter(c=>pt(c.loc)).length;
+ return `<div class="card"><div class="row"><input id="cn" placeholder="Shop / customer name" style="flex:1 1 100%"><input id="cp" placeholder="Phone"><input id="ca" placeholder="Address" style="flex:1 1 100%"><input id="ct" placeholder="TIN"><input id="cl" placeholder="Place of supply"><input id="cr" list="rts" placeholder="Route" style="width:150px"><input id="co" type="number" min="0" placeholder="Stop no." style="width:90px"><datalist id="rts">${R.map(x=>`<option value="${esc(x)}">`).join("")}</datalist><input id="cg" placeholder="Location (map link / lat,lng)" style="flex:1;min-width:200px"><button class="b s q" onclick="gps('cg')">Use my GPS</button><button class="b" onclick="addCust()">Add customer</button></div>
+ <div class="row"><span class="mu">Route</span><select onchange="rtf=this.value;render()"><option value="">All customers</option>${R.map(x=>`<option value="${esc(x)}" ${rkey(x)==rkey(rtf)?"selected":""}>${esc(x)} (${routeList(x).length})</option>`).join("")}</select>${rtf?`<button class="b g s" onclick="routeDir()">Directions for this route</button><span class="mu">${rows.length} shops, ${withLoc} with a location</span>`:""}</div>
+ <table><tr><th>Name</th><th>Phone</th><th>Place</th><th>Route</th><th class="n">Outstanding</th><th></th></tr>
+ ${rows.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.phone)}</td><td>${esc(c.place||c.address)}</td><td>${esc(c.route||"")}${c.rno?` <span class="tag">#${c.rno}</span>`:""}</td><td class="n ${c.balance>0?"low":""}">${m(c.balance)}</td><td><button class="b g s" onclick="recvPay(${c.id})">Receive payment</button> <button class="b s" onclick="stmt(${c.id})">Statement</button> ${c.loc?`<button class="b s" onclick="openMap(${c.id})">Map</button> `:""}<button class="b q s" onclick="editCust(${c.id})">Edit</button> <button class="b r s" onclick="delCust(${c.id})">Del</button></td></tr>`).join("")}</table></div>`}
+function addCust(){const n=$("#cn").value.trim();if(!n)return alert("Enter name");db.customers.push({id:uid(),name:n,phone:$("#cp").value.trim(),address:$("#ca").value.trim(),tin:$("#ct").value.trim(),place:$("#cl").value.trim(),loc:$("#cg").value.trim(),route:$("#cr").value.trim(),rno:Math.max(0,+$("#co").value||0),balance:0});save();render()}
 function recvPay(id){const c=db.customers.find(x=>x.id==id);if(!(c.balance>0))return alert(c.name+" has no outstanding balance.");
  const v=rnd(+prompt(`${c.name} owes ${m(c.balance)}. Amount received:`));if(!(v>0))return;
  if(v>c.balance+0.004)return alert(`That is more than the outstanding balance (${m(c.balance)}). Enter ${m(c.balance)} or less.`);
@@ -333,18 +377,34 @@ function addExp(){const a=+$("#ea").value;if(!(a>0))return alert("Enter an amoun
 function delExp(id){if(confirm("Delete this expense?")){db.expenses=db.expenses.filter(e=>e.id!=id);save();render()}}
 
 function backup(){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:"application/json"}));a.download="pos-backup-"+new Date().toISOString().slice(0,10)+".json";a.click()}
-function restore(el){const f=el.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!d||!Array.isArray(d.products))throw 0;if(confirm("Replace current data with this backup?"+(au?"\n\nSheet sync is on: records that are still in the Sheet will be merged back in.":""))){db=norm(d);db.snap={};fixSeq();save();render()}}catch(e){alert("Invalid backup file")}el.value=""};r.readAsText(f)}
+function restore(el){const f=el.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!d||!Array.isArray(d.products))throw 0;if(confirm("Replace current data with this backup?"+(au?"\n\nCloud sync is on: records that are still in the cloud will be merged back in.":""))){db=norm(d);db.snap={};fixSeq();save();render()}}catch(e){alert("Invalid backup file")}el.value=""};r.readAsText(f)}
 
 /* CUSTOMER LOCATION */
 const mapUrl=l=>{l=(l||"").trim();if(!l)return"";if(/^https?:/i.test(l))return l;if(/^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(l))return"https://www.google.com/maps?q="+l.replace(/\s/g,"");return"https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(l)};
 function gps(id){if(!navigator.geolocation)return alert("GPS is not supported on this device");navigator.geolocation.getCurrentPosition(p=>{$("#"+id).value=p.coords.latitude.toFixed(6)+","+p.coords.longitude.toFixed(6)},()=>alert("Could not get location. Allow location permission (works best on the phone, at the shop)."),{enableHighAccuracy:true,timeout:15000})}
 function openMap(id){const c=db.customers.find(x=>x.id==id);if(c&&c.loc)window.open(mapUrl(c.loc),"_blank")}
+/* turn a saved location (lat,lng / Google Maps link / address text) into something Google Maps directions accepts */
+function pt(loc){loc=String(loc||"").trim();if(!loc)return"";
+ let m=/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/.exec(loc);if(m)return m[1]+","+m[2];
+ if(/^https?:/i.test(loc)){m=/@(-?\d+\.\d+),(-?\d+\.\d+)/.exec(loc)||/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/.exec(loc)||/[?&](?:q|ll|query|destination)=(-?\d+\.\d+)(?:,|%2C)(-?\d+\.\d+)/i.exec(loc);return m?m[1]+","+m[2]:""}
+ return loc}
+function routeDir(){const r=rtf;if(!r)return;const ok=[],bad=[];
+ routeList(r).forEach(c=>{const p=pt(c.loc);p?ok.push({c,p}):bad.push(c)});
+ if(!ok.length)return alert("None of the shops on this route has a usable location. Open each customer (Edit) and use 'Use my GPS' at the shop, or paste lat,lng.");
+ const parts=[];for(let i=0;i<ok.length;i+=10)parts.push(ok.slice(i,i+10));
+ const link=(seg,i)=>{const prev=i?parts[i-1][parts[i-1].length-1].p:"",wp=seg.slice(0,-1).map(x=>encodeURIComponent(x.p)).join("%7C");
+  return"https://www.google.com/maps/dir/?api=1&travelmode=driving"+(prev?"&origin="+encodeURIComponent(prev):"")+"&destination="+encodeURIComponent(seg[seg.length-1].p)+(wp?"&waypoints="+wp:"")};
+ let n=0;
+ openModal(`<b style="font-size:16px">Route: ${esc(r)}</b><p class="mu" style="margin:4px 0 10px">Starts from where you are now, then the shops in this order.</p>
+ <ol style="margin:0 0 12px;padding-left:22px">${ok.map(x=>`<li>${esc(x.c.name)}${x.c.place?` <span class="mu">(${esc(x.c.place)})</span>`:""}</li>`).join("")}</ol>
+ ${bad.length?`<p class="low" style="margin:0 0 12px;font-weight:500">No usable location, left out: ${bad.map(c=>esc(c.name)).join(", ")}. Use 'Use my GPS' at the shop, or paste lat,lng (short maps.app.goo.gl links cannot be used).</p>`:""}
+ <div class="row">${parts.map((seg,i)=>{const a=n+1;n+=seg.length;return`<a style="background:var(--tl);color:#fff;text-decoration:none;display:inline-block;padding:11px 16px;border-radius:8px;font-weight:600" href="${esc(link(seg,i))}" target="_blank" rel="noopener">${parts.length>1?`Open part ${i+1} (stops ${a}-${n})`:"Open in Google Maps"}</a>`}).join("")}<button class="b q" onclick="closeModal()">Close</button></div>`,560)}
 function editCust(id){const c=db.customers.find(x=>x.id==id),f=(k,l,v)=>`<div style="margin-bottom:10px"><label class="mu">${l}</label><br><input id="e_${k}" value="${esc(v)}" style="width:100%"></div>`,d=document.createElement("div");
  d.id="md";d.style.cssText="position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:50;display:flex;align-items:center;justify-content:center;padding:14px";
  d.innerHTML=`<div class="card" style="width:min(460px,100%);max-height:90vh;overflow:auto;margin:0"><b>Edit customer</b><div style="margin-top:12px">${f("name","Name",c.name)}${f("phone","Phone",c.phone)}${f("address","Address",c.address)}${f("place","Place of supply",c.place)}${f("tin","TIN",c.tin)}
- <label class="mu">Location (map link or lat,lng)</label><div class="row"><input id="e_loc" value="${esc(c.loc)}" style="flex:1"><button class="b s q" onclick="gps('e_loc')">Use my GPS</button></div>
+ ${f("route","Route",c.route||"")}${f("rno","Stop no. in route (1,2,3...)",c.rno||"")}<label class="mu">Location (map link or lat,lng)</label><div class="row"><input id="e_loc" value="${esc(c.loc)}" style="flex:1"><button class="b s q" onclick="gps('e_loc')">Use my GPS</button></div>
  <div class="row"><button class="b g" onclick="saveCust(${id})">Save</button><button class="b q" onclick="document.getElementById('md').remove()">Cancel</button></div></div></div>`;document.body.appendChild(d)}
-function saveCust(id){const c=db.customers.find(x=>x.id==id),g=k=>$("#e_"+k).value.trim();if(!g("name"))return alert("Enter name");Object.assign(c,{name:g("name"),phone:g("phone"),address:g("address"),place:g("place"),tin:g("tin"),loc:g("loc")});$("#md").remove();save();render()}
+function saveCust(id){const c=db.customers.find(x=>x.id==id),g=k=>$("#e_"+k).value.trim();if(!g("name"))return alert("Enter name");Object.assign(c,{name:g("name"),phone:g("phone"),address:g("address"),place:g("place"),tin:g("tin"),loc:g("loc"),route:g("route"),rno:Math.max(0,+g("rno")||0)});$("#md").remove();save();render()}
 
 /* MANUAL BILL (paper bills) */
 let mbs=null;
@@ -375,35 +435,37 @@ function saveMb(){const M=mbs;if(!M.items.length)return alert("Add at least one 
  db.invoices.unshift({id:uid(),no,date:dt.toISOString(),cust:c?c.name:"Walk-in",custId:c?c.id:"",so:"",method:M.pm,chq:M.pm=="cheque"?M.chq:"",items:M.items.map(i=>{const p=db.products.find(x=>x.id==i.pid)||{};return{...i,rp:p.rp||0,cost:p.cost||0}}),sub,disc,supply,ret:0,tax,taxRate:+db.settings.tax||0,total:tot,paid:pd,due});
  db.invoices.sort((a,b)=>a.date<b.date?1:-1);mbClose();save();render()}
 
-/* SHEET SYNC (Google Sheet + Apps Script) */
+/* CLOUD SYNC (Google Sheet through an Apps Script web app, behind a login) */
 let au=null;try{au=JSON.parse(localStorage.getItem("pos_sheet"))}catch(e){}
-let sst="",syncing=false,timer=null,lastS=0,_u=Math.floor(Math.random()*1000);
+if(!au||!au.token){au=null;locked=true}
+let sst="",syncing=false,timer=null,lastS=0,SC=null,_u=Math.floor(Math.random()*1000);
 const uid=()=>Date.now()*1000+(_u=(_u+1)%1000);
 const saveAu=()=>{try{au?localStorage.setItem("pos_sheet",JSON.stringify(au)):localStorage.removeItem("pos_sheet")}catch(e){}};
-const cloudTxt=()=>au?"● "+(sst||"Sheet sync on"):"○ Sheet sync off";
-/* One pull per sync, cached: Apps Script calls take 2-5s each, so never pull once per table. */
-let _pullCache=null,_pullPromise=null;
-async function sheetCall(body){
- if(!au||!au.url)throw new Error("Sheet sync is not connected");
- const r=await fetch(au.url,{method:"POST",headers:{"Content-Type":"text/plain"},body:JSON.stringify({secret:au.secret,...body})});
- const t=await r.text();let d=null;try{d=t?JSON.parse(t):null}catch(e){}
- if(!r.ok)throw new Error("Sheet sync failed (HTTP "+r.status+")");
- if(d&&d.error)throw new Error(d.error);
- return d}
-async function pullAll(){
- if(_pullCache)return _pullCache;
- if(!_pullPromise)_pullPromise=sheetCall({action:"pull"}).then(d=>{_pullCache=d;_pullPromise=null;return d});
- return _pullPromise}
-async function getAll(ep){const d=await pullAll();return(d.tables&&d.tables[ep])||[]}
-const up=(ep,rows)=>rows.length?sheetCall({action:"upsert",table:ep,rows}):0;
+const cloudTxt=()=>au?"● "+(sst||"Cloud sync on"):"○ Cloud sync off";
+async function post(url,b){
+ const ac=new AbortController(),to=setTimeout(()=>ac.abort(),30000);let r;
+ try{r=await fetch(url,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(b),redirect:"follow",signal:ac.signal})}catch(e){clearTimeout(to);throw e&&e.name==="AbortError"?new Error("The sheet did not answer in 30 seconds. Check that the Apps Script is deployed with access set to Anyone, then try again."):e}
+ clearTimeout(to);
+ const t=await r.text();let d=null;try{d=JSON.parse(t)}catch(e){}
+ if(!r.ok||!d)throw new Error(r.ok?"The sheet did not answer correctly. Ask the person who set this up to check the Apps Script deployment.":"HTTP "+r.status);
+ if(d.error)throw new Error(d.error);return d}
+const call=b=>post(au.url,{...b,tk:au.token});
+/* the sync code below talks in "records/<table>" calls; this turns them into sheet calls */
+async function api(p,o={}){if(!au)throw new Error("Not logged in");
+ const m=/records\/(\w+)(?:\?(.*))?$/.exec(p),t=m[1],q=new URLSearchParams(m[2]||""),me=(o.method||"GET").toUpperCase();
+ if(me=="POST"){await call({op:"upsert",t,rows:JSON.parse(o.body)});return null}
+ if(me=="DELETE"){await call({op:"delete",t,ids:[(q.get("id")||"").replace(/^eq\./,"")]});return null}
+ return(await call({op:"all",t})).rows}
+async function getAll(ep){if(SC)return SC[ep]||[];return(await call({op:"all",t:ep})).rows}
+const up=(ep,rows)=>rows.length?api(`/api/database/records/${ep}`,{method:"POST",headers:{Prefer:"resolution=merge-duplicates"},body:JSON.stringify(rows)}):0;
 const st=o=>JSON.stringify(o,(k,v)=>v&&typeof v==="object"&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a<b?-1:a>b?1:0)):v);
 const SP={
  products:{ep:"products",dl:["stock"],loc:()=>db.products,set:a=>db.products=a,
   to:p=>({id:String(p.id),code:p.code||"",name:p.name,price:p.price||0,cost:p.cost||0,rp:p.rp||0,stock:p.stock||0}),
   from:r=>({id:+r.id,code:r.code||"",name:r.name,price:+r.price||0,cost:+r.cost||0,rp:+r.rp||0,stock:+r.stock||0})},
  customers:{ep:"customers",dl:["balance"],loc:()=>db.customers,set:a=>db.customers=a,
-  to:c=>({id:String(c.id),name:c.name,phone:c.phone||"",address:c.address||"",tin:c.tin||"",place:c.place||"",location:c.loc||"",balance:c.balance||0}),
-  from:r=>({id:+r.id,name:r.name,phone:r.phone||"",address:r.address||"",tin:r.tin||"",place:r.place||"",loc:r.location||"",balance:+r.balance||0})},
+  to:c=>({id:String(c.id),name:c.name,phone:c.phone||"",address:c.address||"",tin:c.tin||"",place:c.place||"",location:c.loc||"",route:c.route||"",route_order:c.rno||0,balance:c.balance||0}),
+  from:r=>({id:+r.id,name:r.name,phone:r.phone||"",address:r.address||"",tin:r.tin||"",place:r.place||"",loc:r.location||"",route:r.route||"",rno:+r.route_order||0,balance:+r.balance||0})},
  invoices:{ep:"invoices",loc:()=>db.invoices,set:a=>db.invoices=a.sort((x,y)=>x.date<y.date?1:-1),nodel:1,
   fetch:async()=>{const [iv,it]=await Promise.all([getAll("invoices"),getAll("invoice_items")]),g={};it.forEach(i=>(g[i.invoice_id]=g[i.invoice_id]||[]).push(i));return iv.map(v=>({...v,items:g[v.id]||[]}))},
   push:async rows=>{await up("invoices",rows.map(({items,...r})=>r));await up("invoice_items",rows.flatMap(r=>r.items))},
@@ -420,7 +482,7 @@ const SP={
   from:r=>({id:+r.id,date:String(r.exp_date).slice(0,10),cat:r.category,note:r.note||"",amount:+r.amount||0})},
  settings:{ep:"settings",nodel:1,rf:()=>!db.settings.addr&&!db.settings.phone&&!db.settings.reg,loc:()=>[{id:"me",data:db.settings,counters:{seq:db.seq,pseq:db.pseq}}],
   set:a=>{const x=a[0];if(x){const k=x.counters||{};Object.assign(db.settings,x.data);db.seq=Math.max(db.seq,+k.seq||1);db.pseq=Math.max(db.pseq,+k.pseq||1)}},
-  un:r=>({...r,id:"me"}),push:rows=>up("settings",rows.map(r=>({id:r.id||"me",data:r.data,counters:r.counters,updated_at:new Date().toISOString()}))),
+  un:r=>({...r,id:"me"}),push:rows=>up("settings",rows.map(r=>({data:r.data,counters:r.counters,updated_at:new Date().toISOString()}))),
   to:x=>({id:"me",data:x.data,counters:x.counters}),from:r=>({id:"me",data:r.data,counters:r.counters})}};
 /* field-level 3-way merge: stock and balance are merged as +/- changes, so two devices selling the same item never overwrite each other */
 function mrg(S,l,r,s){const b=JSON.parse(s),ll=S.from(S.to(l)),o=S.from(r);for(const f in ll){if(st(ll[f])==st(b[f]))continue;o[f]=S.dl.includes(f)?rnd((+o[f]||0)+(+ll[f]||0)-(+b[f]||0)):ll[f]}return o}
@@ -432,9 +494,9 @@ function migrate(){const pm={},cm={};
 function queueSync(){if(!au)return;clearTimeout(timer);timer=setTimeout(()=>syncNow(1),2500)}
 async function syncNow(force){
  if(!au||syncing||(!force&&Date.now()-lastS<10000))return;
- syncing=true;lastS=Date.now();sst="Syncing…";nav();_pullCache=null;_pullPromise=null;let changed=false,skip="";
+ syncing=true;lastS=Date.now();sst="Syncing…";nav();let changed=false,skip="";
  try{
-  migrate();const snap=db.snap||{},ns={};
+  SC=(await call({op:"allTables"})).tables;migrate();const snap=db.snap||{},ns={};
   for(const [k,S] of Object.entries(SP)){try{
    const rem=(S.fetch?await S.fetch():await getAll(S.ep)).map(S.un||(x=>x)),nz=r=>st(S.from(r)),snp=snap[k]||{};
    const L=new Map(S.loc().map(x=>[String(x.id),x])),R=new Map(rem.map(x=>[String(S.from(x).id),x])),out=[],push=[],del=[],nsnap={};
@@ -446,25 +508,20 @@ async function syncNow(force){
     if(keep){out.push(keep);nsnap[id]=nz(S.to(keep))}
    }
    for(let i=0;i<push.length;i+=200){const part=push.slice(i,i+200);await(S.push?S.push(part):up(S.ep,part))}
-   if(!S.nodel&&del.length)await sheetCall({action:"delete",table:S.ep,ids:del});
+   if(!S.nodel)for(const id of del)await api(`/api/database/records/${S.ep}?id=eq.${encodeURIComponent(id)}`,{method:"DELETE"});
    S.set(out);ns[k]=nsnap;
-  }catch(e){if(S.opt&&!(e instanceof TypeError)){ns[k]=snap[k]||{};skip=k;continue}throw e}
+  }catch(e){if(S.opt&&e.status!==401&&!(e instanceof TypeError)){ns[k]=snap[k]||{};skip=k;continue}throw e}
   }
   db.snap=ns;fixSeq();
   persist();sst="Synced "+new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})+(skip?" ("+skip+" table missing)":"")+(dupNos().size?" - DUPLICATE invoice numbers, check Invoices":"");
- }catch(e){sst=e instanceof TypeError?"Offline - will retry":"Sync error: "+e.message}
- syncing=false;const a=document.activeElement;
+ }catch(e){if(/log in again/i.test(e.message)){au=null;saveAu();sst="";alert("Your login has ended. Please log in again.");lock()}else sst=e instanceof TypeError?"Offline - will retry":"Sync error: "+e.message}
+ syncing=false;SC=null;const a=document.activeElement;
  if(changed&&!cart.length&&!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))render();else nav();
 }
-async function sheetConnect(){
- const url=$("#su").value.trim(),sec=$("#ss2").value.trim();
- if(!url||!sec)return alert("Paste the web app URL and the secret from the Apps Script file.");
- au={url,secret:sec};saveAu();
- try{sst="Connecting…";render();await sheetCall({action:"pull"});sst="Sheet sync on";render();syncNow(1)}
- catch(e){au=null;saveAu();sst="";alert(e instanceof TypeError?"Cannot reach the Sheet (check internet and that the web app is deployed).":e.message);render()}}
-function sheetDisconnect(){if(!confirm("Disconnect Sheet sync? Data stays on this device."))return;au=null;saveAu();sst="";db.snap={};persist();render()}
-function sheetCard(){return au?`<div class="card" style="max-width:640px"><b>Sheet sync</b><p class="mu">Connected to Google Sheet<br>${esc(sst||"")}</p><div class="row"><button class="b g" onclick="syncNow(1)">Sync now</button><button class="b r" onclick="sheetDisconnect()">Disconnect</button></div></div>`
- :`<div class="card" style="max-width:640px"><b>Sheet sync (PC + phone)</b><p class="mu">Sync through your own Google Sheet. Paste the Apps Script web app URL and the secret from the top of the script file. Use the same URL and secret on every device.</p><div class="row"><input id="su" placeholder="Web app URL (https://script.google.com/...)" style="flex:1"><input id="ss2" placeholder="Secret" style="flex:1"></div><div class="row"><button class="b g" onclick="sheetConnect()">Connect</button></div></div>`}
+function devLogout(){if(!confirm("Log out of this device? Your data stays here, but you will need the password and internet to log in again."))return;
+ if(au){try{call({op:"logout"}).catch(()=>{})}catch(e){}}
+ au=null;saveAu();sst="";try{localStorage.removeItem(LKEY)}catch(e){}lock()}
+function cloudCard(){return `<div class="card" style="max-width:640px"><b>Google Sheet sync</b><p class="mu">Logged in as ${esc(au?au.email:"")}.<br>${esc(sst||"")}</p><div class="row"><button class="b g" onclick="syncNow(1)">Sync now</button></div></div>`}
 setInterval(()=>syncNow(),60000);addEventListener("online",()=>syncNow(1));addEventListener("focus",()=>syncNow());
 {let ch=0;db.invoices.forEach(v=>{if(!v.id){v.id=uid();ch=1}});if(ch)persist()}
 if(au)syncNow(1);
