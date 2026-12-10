@@ -1,5 +1,10 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta http-equiv="Cache-Control" content="no-cache, must-revalidate"><meta http-equiv="Pragma" content="no-cache">
+<script>/* remove any old offline cache / service worker left by earlier versions */
+(function(){try{var had=!!(navigator.serviceWorker&&navigator.serviceWorker.controller);
+if(navigator.serviceWorker)navigator.serviceWorker.getRegistrations().then(function(rs){rs.forEach(function(r){r.unregister()})}).catch(function(){});
+if(window.caches)caches.keys().then(function(ks){ks.forEach(function(k){caches.delete(k)})}).catch(function(){});
+if(had&&!sessionStorage.getItem("pos_sw")){sessionStorage.setItem("pos_sw","1");setTimeout(function(){location.reload()},400)}}catch(e){}})();</script>
 <script>/* auto-update: every visit asks the server for the newest file; if it is a newer build, reload it */
 (function(){var BUILD="2026-12-10-route";window.POS_BUILD=BUILD;
 if(!/^https?:/.test(location.protocol))return;
