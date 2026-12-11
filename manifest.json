@@ -1,16 +1,15 @@
 {
-  "name": "WD Sales",
-  "short_name": "WD Sales",
-  "start_url": "./index.html",
+  "name": "Weerakkodi Distributors POS",
+  "short_name": "Weerakkodi POS",
+  "description": "Billing and stock for Weerakkodi Distributors",
+  "start_url": "./pos.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#0d6efd",
+  "orientation": "any",
+  "background_color": "#edf1f0",
+  "theme_color": "#123a36",
   "icons": [
-    {
-      "src": "launchericon-512x512.png",
-      "sizes": "512x512",
-      "type": "image/png"
-    }
+    { "src": "launchericon-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "launchericon-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }
