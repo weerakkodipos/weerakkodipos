@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta http-equiv="Cache-Control" content="no-cache, must-revalidate"><meta http-equiv="Pragma" content="no-cache">
+<html lang="en"><head><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#123a36"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="apple-touch-icon" href="launchericon-512x512.png"><meta http-equiv="Cache-Control" content="no-cache, must-revalidate"><meta http-equiv="Pragma" content="no-cache">
 <script>/* remove any old offline cache / service worker left by earlier versions */
 (function(){try{var had=!!(navigator.serviceWorker&&navigator.serviceWorker.controller);
 if(navigator.serviceWorker)navigator.serviceWorker.getRegistrations().then(function(rs){rs.forEach(function(r){r.unregister()})}).catch(function(){});
 if(window.caches)caches.keys().then(function(ks){ks.forEach(function(k){caches.delete(k)})}).catch(function(){});
 if(had&&!sessionStorage.getItem("pos_sw")){sessionStorage.setItem("pos_sw","1");setTimeout(function(){location.reload()},400)}}catch(e){}})();</script>
 <script>/* auto-update: every visit asks the server for the newest file; if it is a newer build, reload it */
-(function(){var BUILD="2026-12-10-route";window.POS_BUILD=BUILD;
+(function(){var BUILD="2026-12-11-app2";window.POS_BUILD=BUILD;
 if(!/^https?:/.test(location.protocol))return;
 fetch(location.pathname+"?_="+Date.now(),{cache:"no-store"}).then(function(r){return r.text()}).then(function(t){
  var m=/var BUILD="([^"]+)"/.exec(t);if(!m||m[1]===BUILD)return;
@@ -71,7 +71,7 @@ input,select,textarea{font-size:16px}button.b{min-height:42px}button.s{min-heigh
 const KEY="distributor_pos_v1";
 const SDEF={name:"Weerakkodi Distributors",addr:"",phone:"",email:"",reg:"",bank:"",note:"Thank you for your business!",tax:0,days:30,auth:"",rep:"",reptp:"",prefix:""};
 function norm(d){if(!d||typeof d!="object"||Array.isArray(d))d={};
- for(const k of["products","customers","invoices","expenses"])if(!Array.isArray(d[k]))d[k]=[];
+ for(const k of["products","customers","invoices","expenses","grn"])if(!Array.isArray(d[k]))d[k]=[];
  for(const k of["seq","pid","cid","pseq"])d[k]=+d[k]>0?+d[k]:1;
  if(!d.snap||typeof d.snap!="object")d.snap={};
  d.settings=Object.assign({},SDEF,d.settings&&typeof d.settings=="object"?d.settings:{});
@@ -118,7 +118,7 @@ async function lkGo(){const u=$("#lu").value.trim().toLowerCase(),p=$("#lp").val
   lkFails++;say(e.message);await new Promise(r=>setTimeout(r,Math.min(lkFails,5)*800))}}
 function unlock(){locked=false;try{sessionStorage.setItem("pos_in","1")}catch(e){}const d=document.getElementById("lk");if(d)d.remove();const sh=document.querySelector(".shell");if(sh)sh.style.display="";lastAct=Date.now();render();if(au)syncNow(1)}
 function lock(){locked=true;try{sessionStorage.removeItem("pos_in")}catch(e){}render()}
-function lockCard(){return `<div class="card" style="max-width:640px"><b>Account</b><p class="mu">The app locks by itself after ${LOCK_MIN} minutes of no use. To change a password, the owner changes it in the Apps Script (USERS list).</p><div class="row"><button class="b q" onclick="lock()">Lock now</button><button class="b r" onclick="devLogout()">Log out of this device</button></div></div>`}
+function lockCard(){return `<div class="card" style="max-width:640px"><b>Account</b><p class="mu">App version: <b>${window.POS_BUILD||"?"}</b></p><p class="mu">The app locks by itself after ${LOCK_MIN} minutes of no use. To change a password, the owner changes it in the Apps Script (USERS list).</p><div class="row"><button class="b q" onclick="lock()">Lock now</button><button class="b r" onclick="devLogout()">Log out of this device</button></div></div>`}
 ["click","keydown","touchstart"].forEach(ev=>addEventListener(ev,()=>{lastAct=Date.now()},{passive:true}));
 const autoLock=()=>{if(!locked&&Date.now()-lastAct>LOCK_MIN*60000)lock()};setInterval(autoLock,20000);
 let tab="sale",cart=[],cust="",disc=0,paid="",q="";
@@ -128,8 +128,8 @@ const $=s=>document.querySelector(s);
 const rnd=x=>Math.round((+x||0)*100)/100,byId=id=>db.invoices.find(v=>v.id==id);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const m=n=>"Rs. "+(+n||0).toLocaleString("en-LK",{minimumFractionDigits:2,maximumFractionDigits:2});
-const tabs=[["sale","Sale"],["products","Products"],["customers","Customers"],["invoices","Invoices"],["expenses","Expenses"],["reports","Reports"],["settings","Settings"]];
-const ic={sale:'<path d="M3 5h2.2l2 10h9.8l2-7.5H6"/><circle cx="9.5" cy="19" r="1.4"/><circle cx="16.5" cy="19" r="1.4"/>',products:'<path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="m3 7.5 9 4.5 9-4.5M12 12v9"/>',customers:'<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.6 2.7-6 6-6s6 2.4 6 6"/><path d="M16 5.2a3 3 0 0 1 0 5.6M18 14.4c2 .7 3 2.6 3 5.6"/>',invoices:'<path d="M6 3h8.5L19 7.5V21H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/>',expenses:'<path d="M3 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 7l12-3v3M16 14h3"/>',reports:'<path d="M4 20V11M10 20V4M16 20v-6M22 20H2"/>',settings:'<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'};
+const tabs=[["sale","Sale"],["products","Products"],["grn","GRN"],["customers","Customers"],["invoices","Invoices"],["expenses","Expenses"],["reports","Reports"],["settings","Settings"]];
+const ic={grn:'<path d="M12 3v11m0 0-4-4m4 4 4-4"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',sale:'<path d="M3 5h2.2l2 10h9.8l2-7.5H6"/><circle cx="9.5" cy="19" r="1.4"/><circle cx="16.5" cy="19" r="1.4"/>',products:'<path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="m3 7.5 9 4.5 9-4.5M12 12v9"/>',customers:'<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.6 2.7-6 6-6s6 2.4 6 6"/><path d="M16 5.2a3 3 0 0 1 0 5.6M18 14.4c2 .7 3 2.6 3 5.6"/>',invoices:'<path d="M6 3h8.5L19 7.5V21H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/>',expenses:'<path d="M3 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 7l12-3v3M16 14h3"/>',reports:'<path d="M4 20V11M10 20V4M16 20v-6M22 20H2"/>',settings:'<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'};
 function nav(){if(locked)return;
  const td=new Date().toDateString(),ts=db.invoices.filter(v=>!v.payment&&!v.voided&&new Date(v.date).toDateString()==td).reduce((a,v)=>a+v.total,0);
  document.title=(db.settings.name||"POS")+" POS";
@@ -137,7 +137,7 @@ function nav(){if(locked)return;
  +tabs.map(t=>`<button class="${tab==t[0]?"on":""}" onclick="tab='${t[0]}';render()"><svg viewBox="0 0 24 24">${ic[t[0]]}</svg>${t[1]}</button>`).join("")
  +`<div class="today"><span>Today’s sales</span><b>${m(ts)}</b><span class="cl" onclick="tab='settings';render()">${cloudTxt()}</span><span class="cl" onclick="lock()">Lock</span></div>`;
  $("#top").innerHTML=`<h2>${tabs.find(t=>t[0]==tab)[1]}</h2><span class="mu">${new Date().toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</span>`}
-function render(){if(locked){if(!document.getElementById("lk"))showLock();return}nav();$("#app").innerHTML=({sale:vSale,products:vProd,customers:vCust,invoices:vInv,reports:vRep,expenses:vExp,settings:vSet})[tab]()}
+function render(){if(locked){if(!document.getElementById("lk"))showLock();return}nav();$("#app").innerHTML=({sale:vSale,products:vProd,grn:vGrn,customers:vCust,invoices:vInv,reports:vRep,expenses:vExp,settings:vSet})[tab]()}
 
 /* SALE */
 let ret=0,rets=[],so="",pm="cash",chq="",cob=0;
@@ -146,17 +146,16 @@ const cartTotal=()=>cart.reduce((s,i)=>s+i.qty*i.price,0);
 const retTot=()=>rets.reduce((s,r)=>s+r.qty*r.price,0)+ret;
 const calc=()=>{const sub=cartTotal(),disc=cart.reduce((s,i)=>s+(+i.disc||0),0),supply=sub-disc,raw=supply-retTot(),net=Math.max(0,raw),cn=Math.max(0,-raw),tax=+(net*(+db.settings.tax||0)/100).toFixed(2);return{sub,disc,supply,net,cn,tax,tot:net+tax}};
 function vSale(){
- const f=db.products.filter(p=>!q||(p.name+p.code).toLowerCase().includes(q.toLowerCase())).slice(0,30),{tax,tot,cn}=calc();
+ scat=okCat(scat);const{tax,tot,cn}=calc();
  const ni=(x,k,w,mn)=>`<td class="n" data-l="${{qty:"Qty",free:"Free",price:"Price",disc:"Disc (Rs)"}[k]}"><input type="number" min="${mn}" value="${cart[x][k]}" style="width:${w}px" onchange="cart[${x}].${k}=Math.max(${mn},+this.value||${mn});render()"></td>`;
- return `<div class="grid"><div class="card"><div class="row"><input id="q" placeholder="Search product name / code" value="${esc(q)}" oninput="q=this.value;keepFocus(vSale)" style="flex:1"></div>
- <table class="plist"><tr><th>Code</th><th>Item</th><th class="n">Price</th><th class="n">Stock</th><th></th></tr>
- ${f.map(p=>`<tr><td>${esc(p.code)}</td><td>${esc(p.name)}</td><td class="n">${m(p.price)}</td><td class="n ${p.stock<=0?"low":""}">${p.stock}</td><td><button class="b s" onclick="addCart(${p.id})">Add</button></td></tr>`).join("")||`<tr><td colspan=5 class="mu">No products. Add in Products tab.</td></tr>`}</table></div>
+ return `<div class="grid"><div class="card"><div class="row"><input id="q" placeholder="Search product name / code" value="${esc(q)}" oninput="q=this.value;keepFocus(vSale)" style="flex:1;min-width:140px"><select onchange="scat=this.value;render()">${catOpts(scat)}</select></div>
+ <div style="max-height:62vh;overflow:auto">${pickList(q,scat,"addCart")}</div></div>
  <div class="card"><div class="row"><select id="cu" onchange="cust=this.value;render()" style="flex:1"><option value="">Walk-in customer</option>
  ${db.customers.map(c=>`<option value="${c.id}" ${cust==c.id?"selected":""}>${esc(c.name)} (bal ${m(c.balance)})</option>`).join("")}</select>
  <input placeholder="Sales order no" value="${esc(so)}" oninput="so=this.value" style="width:140px"></div>
  <table class="cart"><tr><th>Item</th><th class="n">Qty</th><th class="n">Free</th><th class="n">Price</th><th class="n">Disc (Rs)</th><th class="n">Amount</th><th></th></tr>
  ${cart.map((i,x)=>`<tr><td>${esc(i.name)}</td>${ni(x,"qty",64,1)}${ni(x,"free",58,0)}${ni(x,"price",76,0)}${ni(x,"disc",72,0)}<td class="n am">${m(i.qty*i.price-i.disc)}</td><td><button class="b r s" onclick="cart.splice(${x},1);render()">x</button></td></tr>`).join("")||`<tr><td colspan=7 class="mu">Tap Add on a product to start the bill</td></tr>`}</table>
- <div class="row" style="margin-top:12px"><select id="rp" style="flex:1;min-width:150px"><option value="">Returned item (optional)</option>${db.products.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select><button class="b s q" onclick="addRet()">Add return</button></div>
+ <div class="row" style="margin-top:12px"><select id="rp" style="flex:1;min-width:150px"><option value="">Returned item (optional)</option>${prodOpts("")}</select><button class="b s q" onclick="addRet()">Add return</button></div>
  ${rets.map((r,x)=>`<div class="row"><span style="flex:1 1 100%;font-weight:600">${esc(r.name)}</span><input type="number" min="1" value="${r.qty}" style="width:72px;flex:0 0 72px" aria-label="Qty" onchange="rets[${x}].qty=Math.max(1,+this.value||1);render()"><input type="number" min="0" value="${r.price}" style="width:90px;flex:0 0 90px" aria-label="Price" onchange="rets[${x}].price=Math.max(0,+this.value||0);render()"><label class="mu" style="white-space:nowrap"><input type="checkbox" ${r.restock?"checked":""} onchange="rets[${x}].restock=this.checked" style="width:auto;min-width:0"> back to stock</label><button class="b r s" onclick="rets.splice(${x},1);render()">x</button></div>`).join("")}
  <div class="row"><span>Other returns value (money only)</span><input type="number" min="0" value="${ret}" style="width:100px" onchange="ret=Math.max(0,+this.value||0);render()"><span class="mu" style="margin-left:auto">${tax?"Tax "+m(tax):""}</span><span class="tot">${m(tot)}</span></div>
  ${cn>0?`<div class="mu" style="margin:-4px 0 10px">Returns are more than the bill: <b>${m(cn)}</b> stays as credit on the customer's account.</div>`:""}
@@ -233,31 +232,90 @@ function vSet(){const S=db.settings,f=(id,l,v,ph="",t="text")=>`<div style="marg
 function saveSet(){const g=id=>$("#"+id).value.trim();db.settings=Object.assign(db.settings,{name:g("sn")||"My Company",auth:g("sg"),reg:g("sr"),addr:g("sa"),phone:g("sp"),rep:g("ss"),reptp:g("st"),prefix:g("sv"),tax:+g("sx")||0,capital:+g("sc")||0,note:g("sf"),bank:g("sb")});save();render();alert("Saved")}
 
 /* PRODUCTS */
-function vProd(){return `<div class="card"><div class="row"><input id="pc" placeholder="Code"><input id="pn" placeholder="Product name" style="flex:1"><input id="pp" type="number" placeholder="Sell price"><input id="pk" type="number" placeholder="Cost"><input id="pr" type="number" placeholder="Retailer price"><input id="ps" type="number" placeholder="Opening stock"><button class="b" onclick="addProd()">Add product</button></div>
- <table><tr><th>Code</th><th>Name</th><th class="n">Cost</th><th class="n">Price</th><th class="n">Retailer</th><th class="n">Stock</th><th></th></tr>
- ${db.products.map(p=>`<tr><td>${esc(p.code)}</td><td>${esc(p.name)}</td><td class="n">${m(p.cost)}</td><td class="n">${m(p.price)}</td><td class="n">${m(p.rp)}</td><td class="n ${p.stock<=5?"low":""}">${p.stock}</td>
- <td><button class="b s" onclick="restock(${p.id})">+Stock</button> <button class="b s" onclick="editProd(${p.id})">Edit</button> <button class="b r s" onclick="delProd(${p.id})">Del</button></td></tr>`).join("")}</table></div>`}
-function addProd(){const n=$("#pn").value.trim();if(!n)return alert("Enter name");db.products.push({id:uid(),code:$("#pc").value.trim(),name:n,price:+$("#pp").value||0,cost:+$("#pk").value||0,rp:+$("#pr").value||0,stock:+$("#ps").value||0});save();render()}
+let pq="",pcat="",scat="";
+const ckey=s=>String(s||"").trim().toLowerCase(),UNC="Uncategorised";
+const catNames=()=>{const m2=new Map();db.products.forEach(p=>{const k=ckey(p.cat);if(k&&!m2.has(k))m2.set(k,String(p.cat).trim())});return[...m2.values()].sort((a,b)=>a.localeCompare(b))};
+const okCat=v=>v&&v!="__none"&&!catNames().some(c=>ckey(c)==ckey(v))?"":v;
+const pSort=(a,b)=>String(a.code||"").localeCompare(String(b.code||""),undefined,{numeric:true})||String(a.name).localeCompare(String(b.name));
+function pFilter(qq,cat){qq=String(qq||"").toLowerCase();return db.products.filter(p=>(!qq||(p.name+" "+p.code).toLowerCase().includes(qq))&&(!cat||(cat=="__none"?!ckey(p.cat):ckey(p.cat)==ckey(cat))))}
+function pGroups(list){const g=new Map();list.forEach(p=>{const k=ckey(p.cat)||"~";if(!g.has(k))g.set(k,{n:k=="~"?UNC:String(p.cat).trim(),a:[]});g.get(k).a.push(p)});return[...g.entries()].sort((x,y)=>x[0]=="~"?1:y[0]=="~"?-1:x[1].n.localeCompare(y[1].n)).map(e=>({n:e[1].n,a:e[1].a.sort(pSort)}))}
+const catOpts=sel=>`<option value="">All categories</option>${catNames().map(c=>`<option value="${esc(c)}" ${ckey(c)==ckey(sel)?"selected":""}>${esc(c)}</option>`).join("")}${catNames().length&&db.products.some(p=>!ckey(p.cat))?`<option value="__none" ${sel=="__none"?"selected":""}>${UNC}</option>`:""}`;
+const prodOpts=sel=>pGroups(db.products).map(g=>`<optgroup label="${esc(g.n)}">${g.a.map(p=>`<option value="${p.id}" ${String(sel)==String(p.id)?"selected":""}>${esc(p.name)}</option>`).join("")}</optgroup>`).join("");
+const mg=(pr,c)=>pr>0&&c>0?(pr-c)/pr*100:null,mgTxt=(pr,c)=>{const x=mg(pr,c);return x==null?"-":x.toFixed(1)+"%"};
+/* a searchable list of every product, grouped by category; fn = name of the function that gets the product id */
+function pickList(qq,cat,fn){const G=pGroups(pFilter(qq,cat)),hd=!(G.length==1&&G[0].n==UNC);
+ return `<table class="plist"><tr><th>Code</th><th>Item</th><th class="n">Price</th><th class="n">Stock</th><th></th></tr>`
+ +(G.map(g=>(hd?`<tr><td></td><td colspan=4 style="background:#eef2f1;font-weight:700">${esc(g.n)} <span class="mu">(${g.a.length})</span></td></tr>`:"")+g.a.map(p=>`<tr><td>${esc(p.code)}</td><td>${esc(p.name)}</td><td class="n">${m(p.price)}</td><td class="n ${p.stock<=0?"low":""}">${p.stock}</td><td><button class="b s" onclick="${fn}(${p.id})">Add</button></td></tr>`).join("")).join("")||`<tr><td colspan=5 class="mu">No products found.</td></tr>`)+`</table>`}
+function pFocus(){$("#app").innerHTML=vProd();const e=$("#pq");if(e){e.focus();e.setSelectionRange(pq.length,pq.length)}}
+function vProd(){pcat=okCat(pcat);
+ const lastG={};db.grn.forEach(l=>{if(!l.voided&&(!lastG[l.pid]||l.date>lastG[l.pid]))lastG[l.pid]=l.date});
+ const L=pFilter(pq,pcat),G=pGroups(L),hd=!(G.length==1&&G[0].n==UNC);
+ return `<div class="card"><div class="row"><input id="pc" placeholder="Code" style="width:90px"><input id="pn" placeholder="Product name" style="flex:1 1 100%"><input id="pg" list="cts" placeholder="Category" style="width:150px"><datalist id="cts">${catNames().map(c=>`<option value="${esc(c)}">`).join("")}</datalist><input id="pp" type="number" placeholder="Sell price"><input id="pk" type="number" placeholder="Cost"><input id="pr" type="number" placeholder="Retailer price"><input id="ps" type="number" placeholder="Opening stock"><button class="b" onclick="addProd()">Add product</button></div>
+ <div class="row"><input id="pq" placeholder="Search product" value="${esc(pq)}" oninput="pq=this.value;pFocus()" style="flex:1;min-width:140px"><select onchange="pcat=this.value;render()">${catOpts(pcat)}</select><span class="mu">${L.length} products</span></div>
+ <table><tr><th>Code</th><th>Name</th><th class="n">Cost</th><th class="n">Price</th><th class="n">Margin</th><th class="n">Retailer</th><th class="n">Stock</th><th>Last stocked</th><th></th></tr>
+ ${G.map(g=>(hd?`<tr><td colspan=9 style="background:#eef2f1;font-weight:700">${esc(g.n)} <span class="mu">(${g.a.length})</span></td></tr>`:"")+g.a.map(p=>{const x=mg(p.price,p.cost);return `<tr><td>${esc(p.code)}</td><td>${esc(p.name)}</td><td class="n">${m(p.cost)}</td><td class="n">${m(p.price)}</td><td class="n ${x!=null&&x<0?"low":""}">${mgTxt(p.price,p.cost)}${x!=null?`<div class="mu" style="font-size:11px">${m(p.price-p.cost)} each</div>`:""}</td><td class="n">${m(p.rp)}${p.rp>0&&p.cost>0?`<div class="mu" style="font-size:11px">${mgTxt(p.rp,p.cost)}</div>`:""}</td><td class="n ${p.stock<=5?"low":""}">${p.stock}</td><td class="mu" style="white-space:nowrap">${lastG[p.id]||"-"}</td>
+ <td><button class="b s" onclick="openGrn(${p.id})">+Stock</button> <button class="b s" onclick="editProd(${p.id})">Edit</button> <button class="b r s" onclick="delProd(${p.id})">Del</button></td></tr>`}).join("")).join("")||`<tr><td colspan=9 class="mu">No products found.</td></tr>`}</table></div>`}
+function addProd(){const n=$("#pn").value.trim();if(!n)return alert("Enter name");db.products.push({id:uid(),code:$("#pc").value.trim(),name:n,cat:$("#pg").value.trim(),price:+$("#pp").value||0,cost:+$("#pk").value||0,rp:+$("#pr").value||0,stock:+$("#ps").value||0});save();render()}
 function openModal(h,w){let d=document.getElementById("md");if(!d){d=document.createElement("div");d.id="md";d.style.cssText="position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:50;display:flex;align-items:center;justify-content:center;padding:14px";document.body.appendChild(d)}
  d.innerHTML=`<div class="card" style="width:min(${w||460}px,100%);max-height:90vh;overflow:auto;margin:0">${h}</div>`}
 const closeModal=()=>{const d=document.getElementById("md");if(d)d.remove()};
 /* keep old invoices at the cost that applied when they were made */
 function freezeCost(pid){const p=db.products.find(x=>x.id==pid);if(!p)return;db.invoices.forEach(v=>[...(v.items||[]),...(v.rets||[])].forEach(i=>{if(i.pid==pid&&i.cost==null)i.cost=p.cost||0}))}
-function restock(id){const p=db.products.find(x=>x.id==id),f=(k,l,v)=>`<div style="margin-bottom:10px"><label class="mu">${l}</label><br><input id="r_${k}" type="number" min="0" step="any" value="${v}" style="width:100%"></div>`;
- openModal(`<b>Add stock: ${esc(p.name)}</b><div style="margin-top:12px">${f("q","Quantity received","")}${f("c","Buying cost per unit (Rs)",p.cost)}
- <label style="display:block;margin-bottom:12px"><input type="checkbox" id="r_e" checked style="width:auto"> Also record as a "Stock purchase" expense (cash out)</label>
- <div class="row"><button class="b g" onclick="saveRestock(${id})">Add stock</button><button class="b q" onclick="closeModal()">Cancel</button></div></div>`)}
-function saveRestock(id){const p=db.products.find(x=>x.id==id),qt=+$("#r_q").value,c=+$("#r_c").value||0;if(!(qt>0))return alert("Enter the quantity");
- if(c>0&&c!=p.cost&&confirm(`Buying cost is ${m(c)} but this product's cost is ${m(p.cost)}.\nUpdate the product cost to ${m(c)}? (Old invoices keep their old cost.)`)){freezeCost(id);p.cost=c}
- p.stock+=qt;if($("#r_e").checked&&c>0)db.expenses.push({id:uid(),date:ld(new Date()),cat:"Stock purchase",note:p.name+" x "+qt,amount:+(qt*c).toFixed(2)});
- closeModal();save();render()}
+const restock=id=>openGrn(id);
+/* ---- GRN: goods received notes (stock added), one dated record per delivery ---- */
+let gs=null,gq="",gc="",gf="",gt="",gp="";
+const grnNo=()=>"GRN-"+String(db.grn.reduce((a,l)=>{const k=/^GRN-(\d+)$/.exec(String(l.no));return k?Math.max(a,+k[1]):a},0)+1).padStart(4,"0");
+function openGrn(pid){gs={date:ld(new Date()),sup:"",ref:"",lines:[],exp:true,upd:true};gq="";gc="";if(pid)gAddQ(pid);drawGrn()}
+function gAddQ(id){const p=db.products.find(x=>x.id==id);if(!p)return;const l=gs.lines.find(i=>i.pid==id);if(l)l.qty++;else gs.lines.push({pid:p.id,name:p.name,qty:1,cost:p.cost||0})}
+function gAdd(id){gAddQ(id);gRef()}
+function gSet(x,k,v){gs.lines[x][k]=Math.max(0,+v||0);gRef()}
+const gTot=()=>rnd(gs.lines.reduce((a,l)=>a+l.qty*l.cost,0));
+const gRef=()=>{const b=document.getElementById("gbody");if(b)b.innerHTML=gBody()};
+const gPick=()=>{const b=document.getElementById("gl");if(b)b.innerHTML=pickList(gq,gc,"gAdd")};
+function gBody(){const G=gs,ni=(x,k,w)=>`<td class="n"><input type="number" min="0" step="any" value="${G.lines[x][k]}" style="width:${w}px" onchange="gSet(${x},'${k}',this.value)"></td>`;
+ return `<table><tr><th>Item</th><th class="n">Qty received</th><th class="n">Buying cost</th><th class="n">Amount</th><th></th></tr>
+ ${G.lines.map((l,x)=>`<tr><td>${esc(l.name)}</td>${ni(x,"qty",70)}${ni(x,"cost",84)}<td class="n">${m(l.qty*l.cost)}</td><td><button class="b r s" onclick="gs.lines.splice(${x},1);gRef()">x</button></td></tr>`).join("")||`<tr><td colspan=5 class="mu">Tap Add on a product above</td></tr>`}</table>
+ <div class="row" style="margin-top:10px"><span class="mu">Total value</span><span class="tot" style="margin-left:auto">${m(gTot())}</span></div>`}
+function drawGrn(){openModal(`<b style="font-size:16px">New GRN (stock received)</b><p class="mu" style="margin:4px 0 12px">Adds the stock and keeps a dated record here and in the Google Sheet.</p>
+ <div class="row"><input type="date" value="${gs.date}" onchange="gs.date=this.value"><input placeholder="Supplier" value="${esc(gs.sup)}" onchange="gs.sup=this.value" style="flex:1;min-width:140px"><input placeholder="Supplier invoice / note" value="${esc(gs.ref)}" onchange="gs.ref=this.value" style="flex:1;min-width:140px"></div>
+ <div class="row"><input placeholder="Search product" value="${esc(gq)}" oninput="gq=this.value;gPick()" style="flex:1;min-width:150px"><select onchange="gc=this.value;gPick()">${catOpts(gc)}</select></div>
+ <div id="gl" style="max-height:200px;overflow:auto;margin-bottom:10px">${pickList(gq,gc,"gAdd")}</div>
+ <div id="gbody">${gBody()}</div>
+ <label style="display:block;margin:10px 0 6px"><input type="checkbox" ${gs.exp?"checked":""} onchange="gs.exp=this.checked" style="width:auto"> Also record the total as a "Stock purchase" expense (cash out)</label>
+ <label style="display:block;margin-bottom:12px"><input type="checkbox" ${gs.upd?"checked":""} onchange="gs.upd=this.checked" style="width:auto"> Update the product cost when the buying cost is different (old invoices keep their old cost)</label>
+ <div class="row"><button class="b g" onclick="saveGrn()">Save GRN &amp; add stock</button><button class="b q" onclick="gs=null;closeModal()">Cancel</button></div>`,760)}
+function saveGrn(){const G=gs;if(!G||!G.lines.length)return alert("Add at least one product");
+ if(!G.date)return alert("Choose the date");
+ if(G.lines.some(l=>!(l.qty>0)))return alert("Every product needs a quantity");
+ const gid=String(uid()),no=grnNo();let tot=0;
+ G.lines.forEach((l,x)=>{const p=db.products.find(y=>y.id==l.pid);if(!p)return;
+  if(G.upd&&l.cost>0&&l.cost!=p.cost){freezeCost(p.id);p.cost=l.cost}
+  p.stock=rnd(p.stock+l.qty);tot+=l.qty*l.cost;
+  db.grn.push({id:gid+"-"+x,gid,no,date:G.date,sup:G.sup.trim(),pid:p.id,name:p.name,qty:l.qty,cost:l.cost,note:G.ref.trim()})});
+ if(G.exp&&tot>0)db.expenses.push({id:uid(),date:G.date,cat:"Stock purchase",note:`GRN ${no}${G.sup.trim()?" - "+G.sup.trim():""} #${gid}`,amount:+tot.toFixed(2)});
+ gs=null;closeModal();tab="grn";save();render()}
+function voidGrn(gid){const L=db.grn.filter(l=>l.gid==gid&&!l.voided);if(!L.length)return;
+ if(!confirm(`Cancel ${L[0].no}? The stock it added will be taken off again.`))return;
+ L.forEach(l=>{l.voided=true;const p=db.products.find(x=>x.id==l.pid);if(p)p.stock=rnd(p.stock-l.qty)});
+ const k="#"+gid;db.expenses=db.expenses.filter(e=>!(e.cat=="Stock purchase"&&String(e.note||"").endsWith(k)));save();render()}
+function gRange(w){const n=new Date();if(w=="today")gf=gt=ld(n);else if(w=="month"){gf=ld(new Date(n.getFullYear(),n.getMonth(),1));gt=ld(new Date(n.getFullYear(),n.getMonth()+1,0))}else{gf=db.grn.reduce((a,l)=>l.date<a?l.date:a,ld(n));gt=ld(n)}gp="";render()}
+const dayLbl=d=>new Date(d+"T12:00:00").toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+function vGrn(){if(!gt){const n=new Date();gf=ld(new Date(n.getFullYear(),n.getMonth(),1));gt=ld(n)}const L=db.grn.filter(l=>l.date>=gf&&l.date<=gt&&(!gp||l.pid==gp)),G=new Map();
+ L.forEach(l=>{if(!G.has(l.gid))G.set(l.gid,[]);G.get(l.gid).push(l)});
+ const ix=l=>parseInt(String(l.id).split("-").pop())||0,gl=[...G.values()].map(a=>a.sort((x,y)=>ix(x)-ix(y))).sort((a,b)=>a[0].date<b[0].date?1:a[0].date>b[0].date?-1:String(b[0].no).localeCompare(String(a[0].no)));
+ const ok=L.filter(l=>!l.voided),qty=ok.reduce((a,l)=>a+l.qty,0),val=ok.reduce((a,l)=>a+l.qty*l.cost,0);let last="";
+ return `<div class="card"><div class="row"><button class="b g" onclick="openGrn()">+ New GRN</button><span class="mu">From</span><input type="date" value="${gf}" onchange="gf=this.value;render()"><span class="mu">To</span><input type="date" value="${gt}" onchange="gt=this.value;render()"><select onchange="gp=this.value;render()" style="min-width:150px"><option value="">All products</option>${prodOpts(gp)}</select></div>
+ <div class="row" style="margin-bottom:0"><button class="b s q" onclick="gRange('today')">Today</button><button class="b s q" onclick="gRange('month')">This month</button><button class="b s q" onclick="gRange('all')">All time</button><span class="mu" style="margin-left:auto">${new Set(ok.map(l=>l.gid)).size} GRNs, ${qty} items received, ${m(val)}</span></div></div>
+ ${gl.map(a=>{const h0=a[0],v=a.every(l=>l.voided),t=a.filter(l=>!l.voided).reduce((s2,l)=>s2+l.qty*l.cost,0),dh=h0.date!=last?(last=h0.date,`<div class="mu" style="margin:16px 2px 6px;font-weight:700">${dayLbl(h0.date)}</div>`):"";
+  return dh+`<div class="card" style="margin-bottom:10px;${v?"opacity:.55":""}"><div class="row"><b>${esc(h0.no)}</b>${v?'<span class="tag bad">CANCELLED</span>':""}<span class="mu">${esc(h0.sup)}${h0.note?" - "+esc(h0.note):""}</span><span style="margin-left:auto;font-weight:700">${m(t)}</span>${v?"":`<button class="b r s" onclick="voidGrn('${h0.gid}')">Cancel GRN</button>`}</div>
+  <div style="overflow-x:auto"><table><tr><th>Product</th><th class="n">Qty</th><th class="n">Cost</th><th class="n">Amount</th></tr>${a.map(l=>`<tr><td>${esc(l.name)}</td><td class="n">${l.qty}</td><td class="n">${m(l.cost)}</td><td class="n">${m(l.qty*l.cost)}</td></tr>`).join("")}</table></div></div>`}).join("")||`<div class="card mu">No GRN in this date range. Press "+ New GRN" when stock arrives.</div>`}`}
 function editProd(id){const p=db.products.find(x=>x.id==id),f=(k,l,v,t)=>`<div style="margin-bottom:10px"><label class="mu">${l}</label><br><input id="p_${k}" type="${t}" value="${esc(v)}" style="width:100%"></div>`;
- openModal(`<b>Edit product: ${esc(p.name)}</b><div style="margin-top:12px">${f("code","Code",p.code,"text")}${f("price","Selling price",p.price,"number")}${f("cost","Cost price",p.cost,"number")}${f("rp","Retailer price",p.rp,"number")}
+ openModal(`<b>Edit product: ${esc(p.name)}</b><div style="margin-top:12px">${f("name","Name",p.name,"text")}${f("code","Code",p.code,"text")}<div style="margin-bottom:10px"><label class="mu">Category</label><br><input id="p_cat" list="cts" value="${esc(p.cat||"")}" style="width:100%"></div>${f("price","Selling price",p.price,"number")}${f("cost","Cost price",p.cost,"number")}${f("rp","Retailer price",p.rp,"number")}
  <p class="mu" style="margin:0 0 12px">Changing the cost does not change profit on old invoices. They keep the cost they had.</p>
  <div class="row"><button class="b g" onclick="saveProd(${id})">Save</button><button class="b q" onclick="closeModal()">Cancel</button></div></div>`)}
 function saveProd(id){const p=db.products.find(x=>x.id==id),g=k=>$("#p_"+k).value.trim(),cost=Math.max(0,+g("cost")||0);
  if(cost!=p.cost)freezeCost(id);
- Object.assign(p,{code:g("code"),price:Math.max(0,+g("price")||0),cost,rp:Math.max(0,+g("rp")||0)});closeModal();save();render()}
+ if(!g("name"))return alert("Enter name");Object.assign(p,{name:g("name"),cat:g("cat"),code:g("code"),price:Math.max(0,+g("price")||0),cost,rp:Math.max(0,+g("rp")||0)});closeModal();save();render()}
 function delProd(id){if(confirm("Delete product? Old invoices keep their name and cost.")){freezeCost(id);db.products=db.products.filter(p=>p.id!=id);save();render()}}
 
 /* CUSTOMERS */
@@ -423,21 +481,27 @@ function saveCust(id){const c=db.customers.find(x=>x.id==id),g=k=>$("#e_"+k).val
 
 /* MANUAL BILL (paper bills) */
 let mbs=null;
-function openManual(){mbs={date:ld(new Date()),cust:"",no:"",pm:"cash",chq:"",paid:"",items:[]};drawMb()}
+let mbq="",mbc="";
+function openManual(){mbq="";mbc="";mbs={date:ld(new Date()),cust:"",no:"",pm:"cash",chq:"",paid:"",items:[]};drawMb()}
 function mbCalc(){const M=mbs,sub=M.items.reduce((a,i)=>a+i.qty*i.price,0),disc=M.items.reduce((a,i)=>a+(+i.disc||0),0),supply=sub-disc,tax=+(supply*(+db.settings.tax||0)/100).toFixed(2);return{sub,disc,supply,tax,tot:supply+tax}}
-function mbAdd(){const id=$("#mp").value;if(!id)return;const p=db.products.find(x=>x.id==id),l=mbs.items.find(i=>i.pid==id);if(l)l.qty++;else mbs.items.push({pid:p.id,name:p.name,qty:1,free:0,price:p.price,disc:0});drawMb()}
-function mbSet(x,k,v){mbs.items[x][k]=Math.max(k=="qty"?1:0,+v||0);drawMb()}
+function mbAdd(id){const p=db.products.find(x=>x.id==id);if(!p)return;const l=mbs.items.find(i=>i.pid==id);if(l)l.qty++;else mbs.items.push({pid:p.id,name:p.name,qty:1,free:0,price:p.price,disc:0});mbRef()}
+function mbSet(x,k,v){mbs.items[x][k]=Math.max(k=="qty"?1:0,+v||0);mbRef()}
+const mbRef=()=>{const b=document.getElementById("mbbody");if(b)b.innerHTML=mbBody()};
+const mbPick=()=>{const b=document.getElementById("mbl");if(b)b.innerHTML=pickList(mbq,mbc,"mbAdd")};
 function mbClose(){const d=document.getElementById("md");if(d)d.remove();mbs=null}
+function mbBody(){const M=mbs,{tot}=mbCalc(),ni=(x,k,w)=>`<td class="n"><input type="number" min="0" value="${M.items[x][k]}" style="width:${w}px" onchange="mbSet(${x},'${k}',this.value)"></td>`;
+ return `<table><tr><th>Item</th><th class="n">Qty</th><th class="n">Free</th><th class="n">Price</th><th class="n">Disc (Rs)</th><th class="n">Amount</th><th></th></tr>
+ ${M.items.map((i,x)=>`<tr><td>${esc(i.name)}</td>${ni(x,"qty",60)}${ni(x,"free",54)}${ni(x,"price",84)}${ni(x,"disc",72)}<td class="n">${m(i.qty*i.price-i.disc)}</td><td><button class="b r s" onclick="mbs.items.splice(${x},1);mbRef()">x</button></td></tr>`).join("")||`<tr><td colspan=7 class="mu">Select a product and press Add product</td></tr>`}</table>
+ <div class="row" style="margin-top:12px"><span>Paid</span><input type="number" min="0" placeholder="${tot}" value="${M.paid}" onchange="mbs.paid=this.value" style="width:120px"><select onchange="mbs.pm=this.value;mbRef()"><option value="cash" ${M.pm=="cash"?"selected":""}>Cash</option><option value="cheque" ${M.pm=="cheque"?"selected":""}>Cheque</option></select>${M.pm=="cheque"?`<input placeholder="Cheque no / bank / date" value="${esc(M.chq)}" onchange="mbs.chq=this.value" style="flex:1;min-width:150px">`:""}<span class="tot" style="margin-left:auto">${m(tot)}</span></div>`}
 function drawMb(){let d=document.getElementById("md");
  if(!d){d=document.createElement("div");d.id="md";d.style.cssText="position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:50;display:flex;align-items:center;justify-content:center;padding:10px";document.body.appendChild(d)}
  const M=mbs,{tot}=mbCalc(),ni=(x,k,w)=>`<td class="n"><input type="number" min="0" value="${M.items[x][k]}" style="width:${w}px" onchange="mbSet(${x},'${k}',this.value)"></td>`;
  d.innerHTML=`<div class="card" style="width:min(760px,100%);max-height:94vh;overflow:auto;margin:0"><b style="font-size:16px">Add manual bill (paper bill)</b><p class="mu" style="margin:4px 0 12px">Saves the bill, reduces stock and updates reports. Nothing is printed.</p>
  <div class="row"><select onchange="mbs.cust=this.value;drawMb()" style="flex:1;min-width:180px"><option value="">Walk-in customer</option>${db.customers.map(c=>`<option value="${c.id}" ${M.cust==c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select>
  <input type="date" value="${M.date}" onchange="mbs.date=this.value"><input placeholder="Bill no (optional)" value="${esc(M.no)}" onchange="mbs.no=this.value" style="width:150px"></div>
- <div class="row"><select id="mp" style="flex:1;min-width:200px"><option value="">Select product</option>${db.products.map(p=>`<option value="${p.id}">${esc(p.name)} (stock ${p.stock})</option>`).join("")}</select><button class="b s" onclick="mbAdd()">Add product</button></div>
- <table><tr><th>Item</th><th class="n">Qty</th><th class="n">Free</th><th class="n">Price</th><th class="n">Disc (Rs)</th><th class="n">Amount</th><th></th></tr>
- ${M.items.map((i,x)=>`<tr><td>${esc(i.name)}</td>${ni(x,"qty",60)}${ni(x,"free",54)}${ni(x,"price",84)}${ni(x,"disc",72)}<td class="n">${m(i.qty*i.price-i.disc)}</td><td><button class="b r s" onclick="mbs.items.splice(${x},1);drawMb()">x</button></td></tr>`).join("")||`<tr><td colspan=7 class="mu">Select a product and press Add product</td></tr>`}</table>
- <div class="row" style="margin-top:12px"><span>Paid</span><input type="number" min="0" placeholder="${tot}" value="${M.paid}" onchange="mbs.paid=this.value" style="width:120px"><select onchange="mbs.pm=this.value;drawMb()"><option value="cash" ${M.pm=="cash"?"selected":""}>Cash</option><option value="cheque" ${M.pm=="cheque"?"selected":""}>Cheque</option></select>${M.pm=="cheque"?`<input placeholder="Cheque no / bank / date" value="${esc(M.chq)}" onchange="mbs.chq=this.value" style="flex:1;min-width:150px">`:""}<span class="tot" style="margin-left:auto">${m(tot)}</span></div>
+ <div class="row"><input placeholder="Search product" value="${esc(mbq)}" oninput="mbq=this.value;mbPick()" style="flex:1;min-width:150px"><select onchange="mbc=this.value;mbPick()">${catOpts(mbc)}</select></div>
+ <div id="mbl" style="max-height:220px;overflow:auto;margin-bottom:10px">${pickList(mbq,mbc,"mbAdd")}</div>
+ <div id="mbbody">${mbBody()}</div>
  <p class="mu" style="margin:0 0 12px">Paid less than total (or empty fields = full amount): the rest is added to the customer's credit.</p>
  <div class="row"><button class="b g" onclick="saveMb()">Save bill</button><button class="b q" onclick="mbClose()">Cancel</button></div></div>`}
 function saveMb(){const M=mbs;if(!M.items.length)return alert("Add at least one product");
@@ -476,8 +540,8 @@ const up=(ep,rows)=>rows.length?api(`/api/database/records/${ep}`,{method:"POST"
 const st=o=>JSON.stringify(o,(k,v)=>v&&typeof v==="object"&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a<b?-1:a>b?1:0)):v);
 const SP={
  products:{ep:"products",dl:["stock"],loc:()=>db.products,set:a=>db.products=a,
-  to:p=>({id:String(p.id),code:p.code||"",name:p.name,price:p.price||0,cost:p.cost||0,rp:p.rp||0,stock:p.stock||0}),
-  from:r=>({id:+r.id,code:r.code||"",name:r.name,price:+r.price||0,cost:+r.cost||0,rp:+r.rp||0,stock:+r.stock||0})},
+  to:p=>({id:String(p.id),code:p.code||"",name:p.name,category:p.cat||"",price:p.price||0,cost:p.cost||0,rp:p.rp||0,stock:p.stock||0}),
+  from:r=>({id:+r.id,code:r.code||"",name:r.name,cat:r.category||"",price:+r.price||0,cost:+r.cost||0,rp:+r.rp||0,stock:+r.stock||0})},
  customers:{ep:"customers",dl:["balance"],loc:()=>db.customers,set:a=>db.customers=a,
   to:c=>({id:String(c.id),name:c.name,phone:c.phone||"",address:c.address||"",tin:c.tin||"",place:c.place||"",location:c.loc||"",route:c.route||"",route_order:c.rno||0,balance:c.balance||0}),
   from:r=>({id:+r.id,name:r.name,phone:r.phone||"",address:r.address||"",tin:r.tin||"",place:r.place||"",loc:r.location||"",route:r.route||"",rno:+r.route_order||0,balance:+r.balance||0})},
@@ -495,6 +559,9 @@ const SP={
  expenses:{ep:"expenses",opt:1,loc:()=>db.expenses,set:a=>db.expenses=a.sort((x,y)=>x.date<y.date?1:-1),
   to:e=>({id:String(e.id),exp_date:e.date,category:e.cat,note:e.note||"",amount:e.amount||0}),
   from:r=>({id:+r.id,date:String(r.exp_date).slice(0,10),cat:r.category,note:r.note||"",amount:+r.amount||0})},
+ grn:{ep:"grn",opt:1,loc:()=>db.grn,set:a=>db.grn=a,
+  to:l=>({id:String(l.id),gid:String(l.gid),no:l.no||"",grn_date:l.date,supplier:l.sup||"",product_id:String(l.pid),product_name:l.name,qty:l.qty||0,cost:l.cost||0,note:l.note||"",voided:!!l.voided}),
+  from:r=>({id:String(r.id),gid:String(r.gid),no:r.no||"",date:String(r.grn_date).slice(0,10),sup:r.supplier||"",pid:+r.product_id,name:r.product_name,qty:+r.qty||0,cost:+r.cost||0,note:r.note||"",...(r.voided?{voided:true}:{})})},
  settings:{ep:"settings",nodel:1,rf:()=>!db.settings.addr&&!db.settings.phone&&!db.settings.reg,loc:()=>[{id:"me",data:db.settings,counters:{seq:db.seq,pseq:db.pseq}}],
   set:a=>{const x=a[0];if(x){const k=x.counters||{};Object.assign(db.settings,x.data);db.seq=Math.max(db.seq,+k.seq||1);db.pseq=Math.max(db.pseq,+k.pseq||1)}},
   un:r=>({...r,id:"me"}),push:rows=>up("settings",rows.map(r=>({data:r.data,counters:r.counters,updated_at:new Date().toISOString()}))),
