@@ -6,7 +6,7 @@ if(navigator.serviceWorker)navigator.serviceWorker.getRegistrations().then(funct
 if(window.caches)caches.keys().then(function(ks){ks.forEach(function(k){caches.delete(k)})}).catch(function(){});
 if(had&&!sessionStorage.getItem("pos_sw")){sessionStorage.setItem("pos_sw","1");setTimeout(function(){location.reload()},400)}}catch(e){}})();</script>
 <script>/* auto-update: every visit asks the server for the newest file; if it is a newer build, reload it */
-(function(){var BUILD="2026-12-11-app2";window.POS_BUILD=BUILD;
+(function(){var BUILD="2026-12-11-print";window.POS_BUILD=BUILD;
 if(!/^https?:/.test(location.protocol))return;
 fetch(location.pathname+"?_="+Date.now(),{cache:"no-store"}).then(function(r){return r.text()}).then(function(t){
  var m=/var BUILD="([^"]+)"/.exec(t);if(!m||m[1]===BUILD)return;
@@ -183,38 +183,108 @@ async function checkout(){
  if(!salePre())return;
  cob=1;let w=null;
  try{
-  if(au&&navigator.onLine){w=window.open("","_blank");await pullSeq()}
+  if(au&&navigator.onLine){if(prCfg().mode=="browser")w=window.open("","_blank");await pullSeq()}
   const inv=makeSale();if(!inv){if(w)w.close();return}
   printInv(inv,w);cart=[];ret=0;rets=[];so="";paid="";cust="";chq="";render()
  }finally{cob=0}}
 
+/* ---------- printing: paper size + Bluetooth (per device) ---------- */
+const prCfg=()=>{let o={};try{o=JSON.parse(localStorage.getItem("pos_print"))||{}}catch(e){}return{paper:["a4","a5","r80","r58"].includes(o.paper)?o.paper:"a4",mode:["browser","bt","rawbt"].includes(o.mode)?o.mode:"browser"}};
+function prSet(k,v){const o=prCfg();o[k]=v;try{localStorage.setItem("pos_print",JSON.stringify(o))}catch(e){}render()}
+const prCols=()=>prCfg().paper=="r58"?32:48;
+const invNo=inv=>/^\d+$/.test(inv.no)?(db.settings.prefix||"")+String(inv.no).padStart(5,"0"):String(inv.no);
+/* one receipt description, drawn as HTML (roll in browser) or as ESC/POS bytes (Bluetooth) */
+function rcpt(inv){const S=db.settings,c=db.customers.find(x=>x.id==inv.custId)||{},o=[],one=t=>String(t||"").split("\n").map(x=>x.trim()).filter(Boolean).join(", ");
+ o.push({t:"big",s:S.name});if(S.auth)o.push({t:"c",s:"Authorized distributor for "+S.auth});
+ if(S.addr)o.push({t:"c",s:one(S.addr)});if(S.phone)o.push({t:"c",s:"Tel: "+S.phone});if(S.reg)o.push({t:"c",s:"TIN: "+S.reg});
+ o.push({t:"hr"},{t:"kv",a:"Invoice",b:invNo(inv)},{t:"kv",a:"Date",b:new Date(inv.date).toLocaleString("en-GB",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"})},{t:"l",s:"Customer: "+inv.cust});
+ if(c.phone)o.push({t:"l",s:"Tel: "+c.phone});if(S.rep)o.push({t:"l",s:"Rep: "+S.rep});
+ o.push({t:"kv",a:"Bill type",b:inv.due>0?"Credit":(inv.method=="cheque"?"Cheque":"Cash")},{t:"hr"});
+ (inv.items||[]).forEach(i=>{o.push({t:"item",name:i.name,sub:i.qty+" x "+n2(i.price)+(i.disc?"  (disc -"+n2(i.disc)+")":""),amt:n2(i.qty*i.price-(i.disc||0))});if(i.free>0)o.push({t:"l",s:"   + "+i.free+" free"})});
+ if((inv.rets||[]).length){o.push({t:"hr"},{t:"c",s:"Returned goods",bold:1});inv.rets.forEach(i=>o.push({t:"item",name:i.name,sub:i.qty+" x "+n2(i.price),amt:"-"+n2(i.qty*i.price)}))}
+ const sup=inv.supply??(inv.sub-(inv.disc||0));
+ o.push({t:"hr"},{t:"kv",a:"Supply",b:n2(sup)});if(inv.ret)o.push({t:"kv",a:"Returns",b:"-"+n2(inv.ret)});if(inv.taxRate)o.push({t:"kv",a:"VAT "+inv.taxRate+"%",b:n2(inv.tax)});
+ o.push({t:"kv",a:"TOTAL",b:n2(inv.total),bold:1});
+ if(inv.due>0)o.push({t:"kv",a:"Paid",b:n2(inv.paid)},{t:"kv",a:"Balance due",b:n2(inv.due),bold:1});if(inv.due<0)o.push({t:"kv",a:"Credit kept",b:n2(-inv.due),bold:1});
+ o.push({t:"hr"},{t:"c",s:"Goods received in good condition"});if(S.note)o.push({t:"c",s:S.note});if(S.bank)o.push({t:"c",s:S.bank});
+ o.push({t:"gap"});return o}
+function printRoll(inv,w,P){const n58=P.paper=="r58",S=db.settings,M=rcpt(inv);
+ const body=M.map(r=>({big:`<h1 class="c">${esc(r.s)}</h1>`,c:`<p class="c${r.bold?" b":""}">${esc(r.s)}</p>`,l:`<p>${esc(r.s)}</p>`,hr:"<hr>",gap:"<p>&nbsp;</p>",
+  kv:`<div class="row${r.bold?" b t":""}"><span>${esc(r.a)}</span><span>${esc(r.b)}</span></div>`,
+  item:`<p class="b">${esc(r.name)}</p><div class="row"><span>${esc(r.sub)}</span><span>${esc(r.amt)}</span></div>`})[r.t]).join("");
+ w.document.write(`<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Invoice ${esc(invNo(inv))}</title><style>
+ @page{size:${n58?"58mm":"80mm"} auto;margin:2mm}*{box-sizing:border-box}body{margin:0 auto;width:${n58?"50mm":"72mm"};font-family:Arial,Helvetica,sans-serif;font-size:${n58?"10.5px":"12px"};color:#000}
+ .c{text-align:center}.b{font-weight:700}.t{font-size:1.15em}hr{border:0;border-top:1px dashed #000;margin:5px 0}.row{display:flex;justify-content:space-between;gap:6px}p{margin:2px 0}h1{font-size:1.4em;margin:2px 0}
+ </style></head><body>${body}<script>onload=()=>print()<\/script></body></html>`);w.document.close()}
+/* ESC/POS (thermal printers) */
+const asc=s=>String(s??"").normalize("NFKD").replace(/[̀-ͯ]/g,"").replace(/[^\x20-\x7E]/g,"?");
+function wrapTxt(s,w){s=asc(s);const o=[];let cur="";for(const word of s.split(" ")){let wd=word;while(wd.length>w){if(cur){o.push(cur);cur=""}o.push(wd.slice(0,w));wd=wd.slice(w)}if(!cur)cur=wd;else if((cur+" "+wd).length<=w)cur+=" "+wd;else{o.push(cur);cur=wd}}if(cur||!o.length)o.push(cur);return o}
+function escposFrom(M,cols){const E=[],B=(...b)=>E.push(...b),T=s=>{for(const ch of asc(s))E.push(ch.charCodeAt(0))},ln=s=>{T(s);B(10)},al=n=>B(0x1B,0x61,n),bd=n=>B(0x1B,0x45,n);
+ const two=(a,b)=>{a=asc(a);b=asc(b);if(a.length+b.length+1<=cols)return[a+" ".repeat(cols-a.length-b.length)+b];const L=wrapTxt(a,cols);L.push(" ".repeat(Math.max(0,cols-b.length))+b);return L};
+ B(0x1B,0x40);
+ for(const r of M){switch(r.t){
+  case"big":al(1);bd(1);B(0x1D,0x21,0x11);wrapTxt(r.s,cols>>1).forEach(ln);B(0x1D,0x21,0);bd(0);al(0);break;
+  case"c":al(1);if(r.bold)bd(1);wrapTxt(r.s,cols).forEach(ln);bd(0);al(0);break;
+  case"l":wrapTxt(r.s,cols).forEach(ln);break;
+  case"hr":ln("-".repeat(cols));break;
+  case"gap":B(10);break;
+  case"kv":if(r.bold)bd(1);two(r.a,r.b).forEach(ln);bd(0);break;
+  case"item":bd(1);wrapTxt(r.name,cols).forEach(ln);bd(0);two("  "+r.sub,r.amt).forEach(ln);break}}
+ B(0x1B,0x64,4,0x1D,0x56,0x42,0x03);return Uint8Array.from(E)}
+const escpos=(inv,cols)=>escposFrom(rcpt(inv),cols);
+const rawbtUrl=b=>{let s="";for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode.apply(null,b.subarray(i,i+8192));return"rawbt:base64,"+btoa(s)};
+const BT_SV=["000018f0-0000-1000-8000-00805f9b34fb","0000ffe0-0000-1000-8000-00805f9b34fb","e7810a71-73ae-499d-8c15-faa9aef0c3f2","49535343-fe7d-4ae5-8fa9-9fafd205e455","0000ff00-0000-1000-8000-00805f9b34fb","0000fee7-0000-1000-8000-00805f9b34fb","0000ae30-0000-1000-8000-00805f9b34fb","0000a002-0000-1000-8000-00805f9b34fb"];
+let btDev=null,btCh=null;
+async function btOpen(){if(!navigator.bluetooth)throw new Error("This browser cannot print by Bluetooth. Use Chrome on Android (iPhone cannot).");
+ if(!btDev){let ds=[];try{ds=navigator.bluetooth.getDevices?await navigator.bluetooth.getDevices():[]}catch(e){}const nm=localStorage.getItem("pos_btname");btDev=ds.find(d=>d.name==nm)||null}
+ if(!btDev)throw new Error("Printer is not connected. Open Settings and press 'Connect Bluetooth printer'.");
+ const sv=btDev.gatt.connected?btDev.gatt:await btDev.gatt.connect();btCh=null;
+ for(const s of await sv.getPrimaryServices()){for(const c of await s.getCharacteristics()){if(c.properties.write||c.properties.writeWithoutResponse){btCh=c;break}}if(btCh)break}
+ if(!btCh)throw new Error("Could not find a writable channel on this printer. It may be a classic-Bluetooth printer: use the 'RawBT app' option instead.")}
+async function btPair(){try{if(!navigator.bluetooth)throw new Error("This browser cannot print by Bluetooth. Use Chrome on Android (iPhone cannot).");
+ btDev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:BT_SV});try{localStorage.setItem("pos_btname",btDev.name||"")}catch(e){}
+ btCh=null;await btOpen();alert("Connected to "+(btDev.name||"the printer")+". Press Test print.")}catch(e){if(e&&e.name=="NotFoundError")return;alert("Could not connect: "+(e.message||e))}render()}
+async function btSend(bytes){if(!btCh||!btDev||!btDev.gatt.connected)await btOpen();
+ for(let i=0;i<bytes.length;i+=100){const part=bytes.slice(i,i+100);if(btCh.properties.writeWithoutResponse&&btCh.writeValueWithoutResponse)await btCh.writeValueWithoutResponse(part);else await btCh.writeValue(part);await new Promise(r=>setTimeout(r,25))}}
+async function sendBytes(bytes){const P=prCfg();if(P.mode=="rawbt"){location.href=rawbtUrl(bytes);return}await btSend(bytes)}
+async function prDirect(inv){try{await sendBytes(escpos(inv,prCols()))}catch(e){alert("The invoice is saved, but it was not printed: "+(e.message||e)+"\nOpen Invoices and press Print to try again.")}}
+async function prTest(){try{await sendBytes(escposFrom([{t:"big",s:db.settings.name},{t:"c",s:"Printer test"},{t:"hr"},{t:"kv",a:"Paper",b:prCfg().paper=="r58"?"58 mm":"80 mm"},{t:"kv",a:"Width",b:prCols()+" chars"},{t:"hr"},{t:"c",s:"If you can read this, printing works."},{t:"gap"}],prCols()))}catch(e){alert("Test failed: "+(e.message||e))}}
+function printCard(){const P=prCfg(),op=(v,l,s)=>`<option value="${v}" ${s==v?"selected":""}>${l}</option>`,st=btDev?esc(btDev.name||"printer")+(btDev.gatt&&btDev.gatt.connected?" (connected)":" (paired)"):"no printer connected";
+ return `<div class="card" style="max-width:640px"><b>Printing (this phone / computer only)</b><p class="mu">Each device keeps its own choice. Phone: pick the roll size of your printer. Computer: A4 or A5.</p>
+ <div class="row"><span class="mu" style="width:100px">Paper size</span><select onchange="prSet('paper',this.value)">${op("a4","A4 sheet",P.paper)}${op("a5","A5 sheet",P.paper)}${op("r80","80 mm roll (thermal)",P.paper)}${op("r58","58 mm roll (thermal)",P.paper)}</select></div>
+ <div class="row"><span class="mu" style="width:100px">Print using</span><select onchange="prSet('mode',this.value)">${op("browser","Normal print / Save as PDF",P.mode)}${op("bt","Bluetooth printer (direct)",P.mode)}${op("rawbt","RawBT app (Android)",P.mode)}</select></div>
+ ${P.mode=="bt"?`<div class="row"><button class="b g" onclick="btPair()">Connect Bluetooth printer</button><button class="b q" onclick="prTest()">Test print</button><span class="mu">${st}</span></div><p class="mu">Works with Bluetooth LE thermal printers in Chrome on Android. Choose the 58 mm or 80 mm roll above. English letters only (Sinhala letters print as ?).</p>`:""}
+ ${P.mode=="rawbt"?`<div class="row"><button class="b q" onclick="prTest()">Test print</button></div><p class="mu">Install the free "RawBT" app from Play Store, pair your printer inside RawBT, then print from here. Works with most cheap Bluetooth thermal printers. Choose the 58 mm or 80 mm roll above.</p>`:""}
+ ${P.mode=="browser"&&(P.paper=="r58"||P.paper=="r80")?`<p class="mu">Roll size is used when you print to a thermal printer. To print without a dialog, use the Bluetooth option.</p>`:""}</div>`}
 function printInv(inv,w0){
+ const P=prCfg();if(P.mode!="browser"){if(w0)try{w0.close()}catch(e){}return prDirect(inv)}
  const w=w0||window.open("","_blank");if(!w)return alert("Allow pop-ups to print");
+ if(P.paper=="r80"||P.paper=="r58")return printRoll(inv,w,P);const a5=P.paper=="a5";
  const S=db.settings,c=db.customers.find(x=>x.id==inv.custId)||{},D=d=>new Date(d).toLocaleDateString("en-US",{month:"2-digit",day:"2-digit",year:"numeric"});
  const no=/^\d+$/.test(inv.no)?(S.prefix||"")+String(inv.no).padStart(5,"0"):String(inv.no),one=t=>esc(t).split("\n").filter(x=>x.trim()).join(", "),L=(a,b)=>`<div><b>${a}</b> ${b}</div>`;
  const it=inv.items,fr=it.filter(i=>i.free>0),sup=inv.supply??(inv.sub-(inv.disc||0)),place=c.place||(c.address||"").split("\n").pop();
- const rows=it.map((i,x)=>`<tr><td class="c">${x+1}</td><td>${esc(i.name)}</td><td class="c">-</td><td class="c">-</td><td class="r">${n2(i.price)}</td><td class="r">${i.qty}</td><td class="r">${n2(i.disc)}</td><td class="r">${n2(i.qty*i.price-(i.disc||0))}</td><td class="r">${n2(i.rp)}</td></tr>`).join("");
- const frows=fr.map((i,x)=>`<tr><td class="c">${x+1}</td><td>${esc(i.name)}</td><td class="c">-</td><td class="c">-</td><td class="r">${n2(i.price)}</td><td class="r">${i.free}</td></tr>`).join("");
- const rr=(inv.rets||[]).map((i,x)=>`<tr><td class="c">${x+1}</td><td>${esc(i.name)}</td><td class="c">-</td><td class="c">-</td><td class="r">${n2(i.price)}</td><td class="r">${i.qty}</td></tr>`).join("");
+ const rows=it.map((i,x)=>`<tr><td class="c">${x+1}</td><td>${esc(i.name)}</td><td class="c bx">-</td><td class="c bx">-</td><td class="r">${n2(i.price)}</td><td class="r">${i.qty}</td><td class="r">${n2(i.disc)}</td><td class="r">${n2(i.qty*i.price-(i.disc||0))}</td><td class="r">${n2(i.rp)}</td></tr>`).join("");
+ const frows=fr.map((i,x)=>`<tr><td class="c">${x+1}</td><td>${esc(i.name)}</td><td class="c bx">-</td><td class="c bx">-</td><td class="r">${n2(i.price)}</td><td class="r">${i.free}</td></tr>`).join("");
+ const rr=(inv.rets||[]).map((i,x)=>`<tr><td class="c">${x+1}</td><td>${esc(i.name)}</td><td class="c bx">-</td><td class="c bx">-</td><td class="r">${n2(i.price)}</td><td class="r">${i.qty}</td></tr>`).join("");
  const T=(a,b,bold)=>`<tr><td style="width:60%"><b>${a}</b></td><td class="r">${bold?"<b>"+b+"</b>":b}</td></tr>`;
  const extra=[S.note,S.bank].filter(Boolean).join("\n");
- w.document.write(`<html><head><meta name="viewport" content="width=780"><title>Invoice ${esc(no)}</title><style>
- @page{size:A4;margin:10mm}*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#111;font-size:12px;max-width:190mm;margin:auto}
+ w.document.write(`<html><head><meta name="viewport" content="width=${a5?600:780}"><title>Invoice ${esc(no)}</title><style>
+ @page{size:${a5?"A5":"A4"};margin:${a5?"7mm":"10mm"}}*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#111;font-size:${a5?"10.5px":"12px"};max-width:${a5?"134mm":"190mm"};margin:auto}
  table{width:100%;border-collapse:collapse}td,th{border:1.5px solid #222;padding:4px 6px;vertical-align:middle}th{text-align:center;font-weight:700;font-size:11.5px}
  .c{text-align:center}.r{text-align:right}.tl{vertical-align:top;line-height:1.7}.ttl{text-align:center;font-style:italic;font-weight:700;margin:0 0 6px;font-size:13px}
  .h{margin-bottom:14px}.sec{text-align:center;font-weight:700;margin:12px 0 4px}.p td{height:24px}
  .tt{width:50%;margin:14px 0 0 auto}.sg{display:flex;justify-content:space-between;align-items:flex-end;margin-top:60px}
- .sig{border-top:1.5px dotted #222;width:250px;text-align:center;font-weight:700;padding-top:4px}.ex{margin-top:20px;font-size:10.5px;color:#444;white-space:pre-line}
- </style></head><body>
+ .a5 .bx{display:none}.a5 .tt{width:70%}.a5 .sig{width:170px}.a5 .sg{margin-top:36px}.sig{border-top:1.5px dotted #222;width:250px;text-align:center;font-weight:700;padding-top:4px}.ex{margin-top:20px;font-size:10.5px;color:#444;white-space:pre-line}
+ </style></head><body class="${a5?"a5":""}">
  ${S.auth?`<p class="ttl">(Authorized Distributor for ${esc(S.auth)})</p>`:""}
  <table class="h"><tr><td>${L("Date of Invoice:",D(inv.date))}</td><td>${L("Invoice No.:",esc(no))}</td></tr>
  <tr><td class="tl">${L("Supplier's TIN:",esc(S.reg))}${L("Supplier's Name:",esc(S.name))}${L("Address:",one(S.addr))}${L("Telephone No:",esc(S.phone))}${L("Sales Rep Name:",esc(S.rep))}${L("Sales Rep TP:",esc(S.reptp))}</td>
  <td class="tl">${L("Purchaser's TIN:",esc(c.tin))}${L("Purchaser's Name:",esc(inv.cust))}${L("Address:",one(c.address))}${L("Telephone No:",esc(c.phone))}</td></tr>
  <tr><td class="tl">${L("Date of Delivery:",D(inv.date))}${L("Sales Order No:",esc(inv.so))}</td><td class="tl">${L("Place of Supply:",esc(place))}${L("Bill Type:",inv.due>0?"Credit Bill":(inv.method=="cheque"?"Cheque Bill":"Cash Bill"))}</td></tr></table>
  <div class="sec">&lt;&lt; Invoice Products &gt;&gt;</div>
- <table class="p"><tr><th style="width:30px">Ref</th><th>Description of Goods</th><th style="width:50px">Batch</th><th style="width:60px">Expiry Date</th><th style="width:62px">Unit Price</th><th style="width:40px">Qty</th><th style="width:66px">Discount Amount (Rs.)</th><th style="width:80px">Amount Excluding VAT (Rs.)</th><th style="width:66px">Retailer Price (Rs.)</th></tr>${rows}</table>
- ${fr.length?`<div class="sec">&lt;&lt; Quantity Discount &gt;&gt;</div><table class="p"><tr><th style="width:30px">Ref</th><th>Description of Goods</th><th style="width:70px">Batch</th><th style="width:90px">Expiry Date</th><th style="width:90px">Unit Price</th><th style="width:60px">Qty</th></tr>${frows}</table>`:""}
- ${rr?`<div class="sec">&lt;&lt; Returned Goods &gt;&gt;</div><table class="p"><tr><th style="width:30px">Ref</th><th>Description of Goods</th><th style="width:70px">Batch</th><th style="width:90px">Expiry Date</th><th style="width:90px">Unit Price</th><th style="width:60px">Qty</th></tr>${rr}</table>`:""}
+ <table class="p"><tr><th style="width:30px">Ref</th><th>Description of Goods</th><th class="bx" style="width:50px">Batch</th><th class="bx" style="width:60px">Expiry Date</th><th style="width:62px">Unit Price</th><th style="width:40px">Qty</th><th style="width:66px">Discount Amount (Rs.)</th><th style="width:80px">Amount Excluding VAT (Rs.)</th><th style="width:66px">Retailer Price (Rs.)</th></tr>${rows}</table>
+ ${fr.length?`<div class="sec">&lt;&lt; Quantity Discount &gt;&gt;</div><table class="p"><tr><th style="width:30px">Ref</th><th>Description of Goods</th><th class="bx" style="width:70px">Batch</th><th class="bx" style="width:90px">Expiry Date</th><th style="width:90px">Unit Price</th><th style="width:60px">Qty</th></tr>${frows}</table>`:""}
+ ${rr?`<div class="sec">&lt;&lt; Returned Goods &gt;&gt;</div><table class="p"><tr><th style="width:30px">Ref</th><th>Description of Goods</th><th class="bx" style="width:70px">Batch</th><th class="bx" style="width:90px">Expiry Date</th><th style="width:90px">Unit Price</th><th style="width:60px">Qty</th></tr>${rr}</table>`:""}
  <table class="tt">${T("Total Value of Supply:",n2(sup))}${T("Total Value of Returns:",n2(inv.ret))}${inv.taxRate?T("VAT ("+inv.taxRate+"%):",n2(inv.tax)):""}${T("Total Amount Including VAT:",n2(inv.total),1)}${inv.due>0?T("Paid:",n2(inv.paid))+T("Balance Due:",n2(inv.due),1):""}${inv.due<0?T("Credit Note (kept on your account):",n2(-inv.due),1):""}</table>
  <div class="sg"><span>*Goods received in good condition*</span><span class="sig">Signature of the Customer</span></div>
  ${extra?`<div class="ex">${esc(extra)}</div>`:""}
@@ -222,7 +292,7 @@ function printInv(inv,w0){
 
 /* SETTINGS */
 function vSet(){const S=db.settings,f=(id,l,v,ph="",t="text")=>`<div style="margin-bottom:10px"><label class="mu">${l}</label><br><input id="${id}" type="${t}" value="${esc(v)}" placeholder="${ph}" style="width:100%"></div>`;
- return cloudCard()+lockCard()+`<div class="card" style="max-width:640px"><b>Company details (printed on invoices)</b><div style="margin-top:12px">
+ return cloudCard()+lockCard()+printCard()+`<div class="card" style="max-width:640px"><b>Company details (printed on invoices)</b><div style="margin-top:12px">
  ${f("sn","Supplier's name",S.name)}${f("sg","Authorized distributor for (top line, optional)",S.auth,"Darley Butler & Co. Ltd")}${f("sr","Supplier's TIN",S.reg)}
  <div style="margin-bottom:10px"><label class="mu">Address</label><br><textarea id="sa" rows="2" style="width:100%;padding:7px 9px;border:1px solid var(--bd);border-radius:6px;font:inherit">${esc(S.addr)}</textarea></div>
  ${f("sp","Telephone No",S.phone)}<div class="row"><div style="flex:1">${f("ss","Sales rep name",S.rep)}</div><div style="flex:1">${f("st","Sales rep TP",S.reptp)}</div></div>
