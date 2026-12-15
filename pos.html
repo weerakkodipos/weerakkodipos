@@ -6,7 +6,7 @@ if(navigator.serviceWorker)navigator.serviceWorker.getRegistrations().then(funct
 if(window.caches)caches.keys().then(function(ks){ks.forEach(function(k){caches.delete(k)})}).catch(function(){});
 if(had&&!sessionStorage.getItem("pos_sw")){sessionStorage.setItem("pos_sw","1");setTimeout(function(){location.reload()},400)}}catch(e){}})();</script>
 <script>/* auto-update: every visit asks the server for the newest file; if it is a newer build, reload it */
-(function(){var BUILD="2026-12-11-print";window.POS_BUILD=BUILD;
+(function(){var BUILD="2026-12-15-map";window.POS_BUILD=BUILD;
 if(!/^https?:/.test(location.protocol))return;
 fetch(location.pathname+"?_="+Date.now(),{cache:"no-store"}).then(function(r){return r.text()}).then(function(t){
  var m=/var BUILD="([^"]+)"/.exec(t);if(!m||m[1]===BUILD)return;
@@ -69,7 +69,7 @@ input,select,textarea{font-size:16px}button.b{min-height:42px}button.s{min-heigh
 <div class="shell"><aside id="side"></aside><div class="mainw"><div class="top" id="top"></div><main id="app"></main></div></div>
 <script>
 const KEY="distributor_pos_v1";
-const SDEF={name:"Weerakkodi Distributors",addr:"",phone:"",email:"",reg:"",bank:"",note:"Thank you for your business!",tax:0,days:30,auth:"",rep:"",reptp:"",prefix:""};
+const SDEF={name:"Weerakkodi Distributors",addr:"",phone:"",email:"",reg:"",bank:"",note:"Thank you for your business!",smsOn:false,smsInv:"",smsBal:"",waInv:"",waBal:"",tax:0,days:30,auth:"",rep:"",reptp:"",prefix:""};
 function norm(d){if(!d||typeof d!="object"||Array.isArray(d))d={};
  for(const k of["products","customers","invoices","expenses","grn"])if(!Array.isArray(d[k]))d[k]=[];
  for(const k of["seq","pid","cid","pseq"])d[k]=+d[k]>0?+d[k]:1;
@@ -185,9 +185,79 @@ async function checkout(){
  try{
   if(au&&navigator.onLine){if(prCfg().mode=="browser")w=window.open("","_blank");await pullSeq()}
   const inv=makeSale();if(!inv){if(w)w.close();return}
-  printInv(inv,w);cart=[];ret=0;rets=[];so="";paid="";cust="";chq="";render()
+  printInv(inv,w);if(db.settings.smsOn&&inv.custId)invSms(inv,1);if(inv.custId)setTimeout(()=>waAsk(inv),300);cart=[];ret=0;rets=[];so="";paid="";cust="";chq="";render()
  }finally{cob=0}}
 
+/* ---------- SMS to customers (Laaffic, sent by the Apps Script so no key is stored in this page) ---------- */
+const SMS_INV_DEF="{shop} Inv {no} {date}: Total Rs.{total}, Paid Rs.{paid}, Due Rs.{due}. Total outstanding Rs.{bal}. Thank you.";
+const SMS_BAL_DEF="Dear {name}, your outstanding balance with {shop} is Rs.{bal}. Please settle soon. Thank you.";
+const smsNum=p=>{let d=String(p||"").replace(/\D/g,"");if(d.startsWith("0094"))d=d.slice(2);if(/^0\d{9}$/.test(d))d="94"+d.slice(1);else if(/^\d{9}$/.test(d))d="94"+d;return/^94\d{9}$/.test(d)?d:""};
+const smsFill=(t,o)=>String(t||"").replace(/\{(\w+)\}/g,(x,k)=>k in o?o[k]:x);
+const smsLog=()=>{try{return JSON.parse(localStorage.getItem("pos_sms"))||{}}catch(e){return{}}};
+const smsMark=k=>{const o=smsLog();o[k]=Date.now();try{localStorage.setItem("pos_sms",JSON.stringify(o))}catch(e){}};
+function toast(t,bad,act){let d=document.getElementById("toast");if(!d){d=document.createElement("div");d.id="toast";d.style.cssText="position:fixed;left:50%;bottom:80px;transform:translateX(-50%);padding:10px 16px;border-radius:8px;color:#fff;z-index:99;max-width:90vw;font-size:14px;box-shadow:0 4px 14px rgba(0,0,0,.25)";document.body.appendChild(d)}
+ d.style.background=bad?"#b3261e":"#123a36";d.textContent=t;d.style.display="block";
+ if(act){const b=document.createElement("button");b.textContent=act.label;b.style.cssText="margin-left:12px;background:#25d366;color:#052e16;border:0;border-radius:6px;padding:6px 12px;font-weight:700;cursor:pointer";b.onclick=()=>{act.fn();d.style.display="none"};d.appendChild(b)}
+ clearTimeout(d._t);d._t=setTimeout(()=>d.style.display="none",act?20000:bad?8000:3500)}
+async function smsSend(phone,text){const n=smsNum(phone);if(!n)throw new Error("The phone number is not valid. Use 07XXXXXXXX.");
+ if(!au)throw new Error("Not logged in to the Google Sheet. Log in first.");if(!navigator.onLine)throw new Error("No internet.");
+ try{await call({op:"sms",to:n,text})}catch(e){if(/log in again/i.test(e.message||"")){au=null;saveAu();lock()}throw e}}
+function invSmsText(inv){const S=db.settings,c=db.customers.find(x=>x.id==inv.custId)||{},d=new Date(inv.date).toLocaleDateString("en-GB");
+ if(inv.payment)return`${S.name}: Payment Rs.${n2(inv.paid)} received on ${d}. Outstanding Rs.${n2(c.balance)}. Thank you.`;
+ return smsFill(S.smsInv||SMS_INV_DEF,{shop:S.name,no:invNo(inv),date:d,total:n2(inv.total),paid:n2(inv.paid),due:n2(Math.max(0,inv.due)),bal:n2(c.balance),name:c.name||inv.cust})}
+async function invSms(inv,auto){if(!inv)return;const c=db.customers.find(x=>x.id==inv.custId);
+ if(!c||!smsNum(c.phone)){if(!auto)alert("This customer has no valid phone number (07XXXXXXXX). Add it in Customers > Edit.");return}
+ const k="inv:"+inv.id;if(!auto&&smsLog()[k]&&!confirm("An SMS was already sent for this invoice from this device. Send again?"))return;
+ try{await smsSend(c.phone,invSmsText(inv));smsMark(k);toast("SMS sent to "+c.name)}catch(e){toast("SMS not sent: "+(e.message||e),1)}}
+let bsm=null;
+function balSms(id){const base=id?db.customers.filter(c=>c.id==id):(rtf?routeList(rtf):db.customers),w=base.filter(c=>c.balance>0),L=w.filter(c=>smsNum(c.phone)),lg=smsLog(),td=ld(new Date());
+ if(!L.length)return alert(w.length?"None of these customers has a valid phone number (07XXXXXXXX).":"No customer here has an outstanding balance.");
+ bsm={tpl:db.settings.smsBal||SMS_BAL_DEF,rows:L.map(c=>({id:c.id,on:!(lg["bal:"+c.id]&&ld(lg["bal:"+c.id])==td),sent:!!(lg["bal:"+c.id]&&ld(lg["bal:"+c.id])==td)})),skip:w.filter(c=>!smsNum(c.phone)).map(c=>c.name),busy:false};drawBs()}
+function bsPrev(){const B=bsm,r=(B.rows.find(x=>x.on)||B.rows[0]),c=db.customers.find(x=>x.id==r.id),t=smsFill(B.tpl,{name:c.name,shop:db.settings.name,bal:n2(c.balance)});return`${esc(t)}<div class="mu" style="margin-top:4px">${t.length} characters</div>`}
+function drawBs(){const B=bsm,n=B.rows.filter(r=>r.on).length;
+ openModal(`<b style="font-size:16px">Balance reminder SMS${rtf&&B.rows.length>1?" - route "+esc(rtf):""}</b>
+ <p class="mu" style="margin:4px 0 10px">Each SMS uses Laaffic credit. You can use {name} {shop} {bal} in the text.</p>
+ <textarea rows="3" oninput="bsm.tpl=this.value;document.getElementById('bsp').innerHTML=bsPrev()" style="width:100%;padding:7px 9px;border:1px solid var(--bd);border-radius:6px;font:inherit">${esc(B.tpl)}</textarea>
+ <div class="mu" style="margin:6px 0 4px">Preview:</div><div id="bsp" style="background:#eef2f1;border-radius:6px;padding:8px 10px;margin-bottom:10px">${bsPrev()}</div>
+ <div style="max-height:34vh;overflow:auto"><table><tr><th></th><th>Customer</th><th>Phone</th><th class="n">Balance</th><th></th></tr>${B.rows.map((r,x)=>{const c=db.customers.find(y=>y.id==r.id);return`<tr><td><input type="checkbox" ${r.on?"checked":""} style="width:auto;min-width:0" onchange="bsm.rows[${x}].on=this.checked;drawBs()"></td><td>${esc(c.name)}${r.sent?' <span class="tag">sent today</span>':""}</td><td>${esc(c.phone)}</td><td class="n">${m(c.balance)}</td><td><button class="b s q" onclick="balWa(${c.id})">WhatsApp</button></td></tr>`}).join("")}</table></div>
+ ${B.skip.length?`<p class="mu" style="margin:8px 0 0">No valid phone, skipped: ${B.skip.map(esc).join(", ")}</p>`:""}
+ <div id="bsst" class="mu" style="margin:10px 0"></div>
+ <div class="row"><button class="b g" onclick="bsSend()" ${n?"":"disabled"}>Send ${n} SMS</button><button class="b q" onclick="bsm=null;closeModal()">Close</button></div>`,640)}
+async function bsSend(){const B=bsm;if(!B||B.busy)return;const sel=B.rows.filter(r=>r.on);if(!sel.length)return;
+ if(!confirm(`Send ${sel.length} SMS now? Each one uses credit in your Laaffic account.`))return;
+ B.busy=true;let ok=0;const st=()=>document.getElementById("bsst");
+ for(const r of sel){const c=db.customers.find(x=>x.id==r.id);if(!c)continue;
+  try{await smsSend(c.phone,smsFill(B.tpl,{name:c.name,shop:db.settings.name,bal:n2(c.balance)}));smsMark("bal:"+c.id);ok++;r.on=false;r.sent=true;if(st())st().textContent=`Sent ${ok} of ${sel.length}...`}
+  catch(e){B.busy=false;if(st())st().innerHTML=`<span class="low">Stopped after ${ok} sent: ${esc(e.message||e)}</span>`;return}
+  await new Promise(z=>setTimeout(z,300))}
+ B.busy=false;if(B.tpl!=(db.settings.smsBal||SMS_BAL_DEF)){db.settings.smsBal=B.tpl;save()}
+ if(st())st().textContent=`Done. ${ok} SMS sent.`}
+function smsCard(){const S=db.settings,ta=(id,v)=>`<textarea id="${id}" rows="3" style="width:100%;padding:7px 9px;border:1px solid var(--bd);border-radius:6px;font:inherit;margin-bottom:8px">${esc(v)}</textarea>`;
+ return `<div class="card" style="max-width:640px"><b>SMS to customers (Laaffic)</b><p class="mu">Messages go through your Google Sheet script, so the Laaffic key is never stored in this page. Each SMS uses Laaffic balance.</p>
+ <label style="display:block;margin:8px 0"><input type="checkbox" id="so" ${S.smsOn?"checked":""} style="width:auto"> Send an SMS automatically after each sale (the customer needs a phone number)</label>
+ <label class="mu">Invoice SMS text</label>${ta("sti",S.smsInv||SMS_INV_DEF)}<label class="mu">Balance reminder text</label>${ta("stb",S.smsBal||SMS_BAL_DEF)}
+ <p class="mu">You can use: {shop} {name} {no} {date} {total} {paid} {due} {bal}. English text over 160 letters (Sinhala over 70) is charged as 2 SMS.</p>
+ <div class="row"><button class="b g" onclick="saveSms()">Save</button></div>
+ <div class="row"><input id="stn" placeholder="Test phone 07XXXXXXXX" style="width:190px"><button class="b q" onclick="smsTest()">Send test SMS</button></div></div>`}
+function saveSms(){Object.assign(db.settings,{smsOn:$("#so").checked,smsInv:$("#sti").value.trim(),smsBal:$("#stb").value.trim()});save();toast("Saved")}
+async function smsTest(){try{await smsSend($("#stn").value,"Test SMS from "+db.settings.name);toast("Test SMS sent")}catch(e){alert(e.message||e)}}
+/* ---------- WhatsApp: opens WhatsApp with the message ready (you press Send) ---------- */
+const WA_INV_DEF="*{shop}*\nInvoice {no} - {date}\n{items}\n\nTotal: Rs.{total}\nPaid: Rs.{paid}\nBalance on this bill: Rs.{due}\nTotal outstanding: Rs.{bal}\n\nThank you!";
+const WA_BAL_DEF="Dear {name},\nYour outstanding balance with *{shop}* is Rs.{bal}.\nPlease settle soon. Thank you.";
+const waUrl=(phone,text)=>{const n=smsNum(phone);return n?"https://wa.me/"+n+"?text="+encodeURIComponent(text):""};
+function waOpen(phone,text){const u=waUrl(phone,text);if(!u)return alert("This customer has no valid phone number (07XXXXXXXX). Add it in Customers > Edit."),0;window.open(u,"_blank");return 1}
+function invWaText(inv){const S=db.settings,c=db.customers.find(x=>x.id==inv.custId)||{},d=new Date(inv.date).toLocaleDateString("en-GB");
+ if(inv.payment)return`*${S.name}*\nPayment received: Rs.${n2(inv.paid)} (${d})\nOutstanding balance: Rs.${n2(c.balance)}\n\nThank you!`;
+ const items=(inv.items||[]).map(i=>`${i.qty}${i.free?" +"+i.free+" free":""} x ${i.name} = ${n2(i.qty*i.price-(i.disc||0))}`).join("\n");
+ return smsFill(S.waInv||WA_INV_DEF,{shop:S.name,no:invNo(inv),date:d,items,total:n2(inv.total),paid:n2(inv.paid),due:n2(Math.max(0,inv.due)),bal:n2(c.balance),name:c.name||inv.cust})}
+function invWa(inv){if(!inv)return;const c=db.customers.find(x=>x.id==inv.custId);if(!c)return alert("Walk-in bills have no phone number. Choose a customer when selling.");waOpen(c.phone,invWaText(inv))}
+function balWa(id){const c=db.customers.find(x=>x.id==id);if(!c)return;waOpen(c.phone,smsFill(db.settings.waBal||WA_BAL_DEF,{name:c.name,shop:db.settings.name,bal:n2(c.balance)}))}
+const waAsk=inv=>{const c=db.customers.find(x=>x.id==inv.custId);if(c&&smsNum(c.phone))toast("Saved. Send the bill to "+c.name+"?",0,{label:"WhatsApp",fn:()=>invWa(inv)})};
+function waCard(){const S=db.settings,ta=(id,v)=>`<textarea id="${id}" rows="6" style="width:100%;padding:7px 9px;border:1px solid var(--bd);border-radius:6px;font:inherit;margin-bottom:8px">${esc(v)}</textarea>`;
+ return `<div class="card" style="max-width:640px"><b>WhatsApp messages to customers</b><p class="mu">The WhatsApp button opens WhatsApp with the message ready and you press Send. It sends from the WhatsApp that is on this phone or computer, so use the WhatsApp Business app with your shop name to send in the business name. Free.</p>
+ <label class="mu">Invoice message</label>${ta("wti",S.waInv||WA_INV_DEF)}<label class="mu">Balance reminder message</label>${ta("wtb",S.waBal||WA_BAL_DEF)}
+ <p class="mu">You can use: {shop} {name} {no} {date} {items} {total} {paid} {due} {bal}. *text* makes bold letters in WhatsApp.</p><div class="row"><button class="b g" onclick="saveWa()">Save</button><button class="b q" onclick="db.settings.waInv=db.settings.waBal='';save();render()">Back to the standard text</button></div></div>`}
+function saveWa(){Object.assign(db.settings,{waInv:$("#wti").value.trim(),waBal:$("#wtb").value.trim()});save();toast("Saved")}
 /* ---------- printing: paper size + Bluetooth (per device) ---------- */
 const prCfg=()=>{let o={};try{o=JSON.parse(localStorage.getItem("pos_print"))||{}}catch(e){}return{paper:["a4","a5","r80","r58"].includes(o.paper)?o.paper:"a4",mode:["browser","bt","rawbt"].includes(o.mode)?o.mode:"browser"}};
 function prSet(k,v){const o=prCfg();o[k]=v;try{localStorage.setItem("pos_print",JSON.stringify(o))}catch(e){}render()}
@@ -292,7 +362,7 @@ function printInv(inv,w0){
 
 /* SETTINGS */
 function vSet(){const S=db.settings,f=(id,l,v,ph="",t="text")=>`<div style="margin-bottom:10px"><label class="mu">${l}</label><br><input id="${id}" type="${t}" value="${esc(v)}" placeholder="${ph}" style="width:100%"></div>`;
- return cloudCard()+lockCard()+printCard()+`<div class="card" style="max-width:640px"><b>Company details (printed on invoices)</b><div style="margin-top:12px">
+ return cloudCard()+lockCard()+printCard()+waCard()+smsCard()+`<div class="card" style="max-width:640px"><b>Company details (printed on invoices)</b><div style="margin-top:12px">
  ${f("sn","Supplier's name",S.name)}${f("sg","Authorized distributor for (top line, optional)",S.auth,"Darley Butler & Co. Ltd")}${f("sr","Supplier's TIN",S.reg)}
  <div style="margin-bottom:10px"><label class="mu">Address</label><br><textarea id="sa" rows="2" style="width:100%;padding:7px 9px;border:1px solid var(--bd);border-radius:6px;font:inherit">${esc(S.addr)}</textarea></div>
  ${f("sp","Telephone No",S.phone)}<div class="row"><div style="flex:1">${f("ss","Sales rep name",S.rep)}</div><div style="flex:1">${f("st","Sales rep TP",S.reptp)}</div></div>
@@ -396,15 +466,15 @@ const routeList=r=>db.customers.filter(c=>rkey(c.route)==rkey(r)).sort((a,b)=>(a
 function vCust(){if(rtf&&!routeList(rtf).length)rtf="";
  const R=routeNames(),rows=rtf?routeList(rtf):db.customers,withLoc=rows.filter(c=>pt(c.loc)).length;
  return `<div class="card"><div class="row"><input id="cn" placeholder="Shop / customer name" style="flex:1 1 100%"><input id="cp" placeholder="Phone"><input id="ca" placeholder="Address" style="flex:1 1 100%"><input id="ct" placeholder="TIN"><input id="cl" placeholder="Place of supply"><input id="cr" list="rts" placeholder="Route" style="width:150px"><input id="co" type="number" min="0" placeholder="Stop no." style="width:90px"><datalist id="rts">${R.map(x=>`<option value="${esc(x)}">`).join("")}</datalist><input id="cg" placeholder="Location (map link / lat,lng)" style="flex:1;min-width:200px"><button class="b s q" onclick="gps('cg')">Use my GPS</button><button class="b" onclick="addCust()">Add customer</button></div>
- <div class="row"><span class="mu">Route</span><select onchange="rtf=this.value;render()"><option value="">All customers</option>${R.map(x=>`<option value="${esc(x)}" ${rkey(x)==rkey(rtf)?"selected":""}>${esc(x)} (${routeList(x).length})</option>`).join("")}</select>${rtf?`<button class="b g s" onclick="routeDir()">Directions for this route</button><span class="mu">${rows.length} shops, ${withLoc} with a location</span>`:""}</div>
+ <div class="row"><span class="mu">Route</span><select onchange="rtf=this.value;render()"><option value="">All customers</option>${R.map(x=>`<option value="${esc(x)}" ${rkey(x)==rkey(rtf)?"selected":""}>${esc(x)} (${routeList(x).length})</option>`).join("")}</select><button class="b q s" onclick="showMap(rtf)">Shops on map${rtf?" (this route)":""}</button><button class="b q s" onclick="balSms()">Balance SMS${rtf?" (this route)":""}</button>${rtf?`<button class="b g s" onclick="routeDir()">Directions for this route</button><span class="mu">${rows.length} shops, ${withLoc} with a location</span>`:""}</div>
  <table><tr><th>Name</th><th>Phone</th><th>Place</th><th>Route</th><th class="n">Outstanding</th><th></th></tr>
- ${rows.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.phone)}</td><td>${esc(c.place||c.address)}</td><td>${esc(c.route||"")}${c.rno?` <span class="tag">#${c.rno}</span>`:""}</td><td class="n ${c.balance>0?"low":""}">${m(c.balance)}</td><td><button class="b g s" onclick="recvPay(${c.id})">Receive payment</button> <button class="b s" onclick="stmt(${c.id})">Statement</button> ${c.loc?`<button class="b s" onclick="openMap(${c.id})">Map</button> `:""}<button class="b q s" onclick="editCust(${c.id})">Edit</button> <button class="b r s" onclick="delCust(${c.id})">Del</button></td></tr>`).join("")}</table></div>`}
+ ${rows.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.phone)}</td><td>${esc(c.place||c.address)}</td><td>${esc(c.route||"")}${c.rno?` <span class="tag">#${c.rno}</span>`:""}</td><td class="n ${c.balance>0?"low":""}">${m(c.balance)}</td><td><button class="b g s" onclick="recvPay(${c.id})">Receive payment</button> <button class="b s" onclick="stmt(${c.id})">Statement</button> ${c.balance>0&&smsNum(c.phone)?`<button class="b s q" onclick="balWa(${c.id})">WhatsApp</button> <button class="b s q" onclick="balSms(${c.id})">SMS</button> `:""}${c.loc?`<button class="b s" onclick="openMap(${c.id})">Map</button> `:""}<button class="b q s" onclick="editCust(${c.id})">Edit</button> <button class="b r s" onclick="delCust(${c.id})">Del</button></td></tr>`).join("")}</table></div>`}
 function addCust(){const n=$("#cn").value.trim();if(!n)return alert("Enter name");db.customers.push({id:uid(),name:n,phone:$("#cp").value.trim(),address:$("#ca").value.trim(),tin:$("#ct").value.trim(),place:$("#cl").value.trim(),loc:$("#cg").value.trim(),route:$("#cr").value.trim(),rno:Math.max(0,+$("#co").value||0),balance:0});save();render()}
 function recvPay(id){const c=db.customers.find(x=>x.id==id);if(!(c.balance>0))return alert(c.name+" has no outstanding balance.");
  const v=rnd(+prompt(`${c.name} owes ${m(c.balance)}. Amount received:`));if(!(v>0))return;
  if(v>c.balance+0.004)return alert(`That is more than the outstanding balance (${m(c.balance)}). Enter ${m(c.balance)} or less.`);
  const ch=confirm("Paid by CHEQUE?\nOK = Cheque, Cancel = Cash"),cq=ch?(prompt("Cheque no / bank / date (optional)")||""):"";
- c.balance=rnd(c.balance-v);db.invoices.unshift({id:uid(),no:"PAY"+db.pseq++,date:new Date().toISOString(),cust:c.name,custId:id,items:[],sub:0,disc:0,total:0,paid:v,due:0,method:ch?"cheque":"cash",chq:cq,payment:true});save();render()}
+ c.balance=rnd(c.balance-v);db.invoices.unshift({id:uid(),no:"PAY"+db.pseq++,date:new Date().toISOString(),cust:c.name,custId:id,items:[],sub:0,disc:0,total:0,paid:v,due:0,method:ch?"cheque":"cash",chq:cq,payment:true});const pv=db.invoices[0];save();render();if(db.settings.smsOn)invSms(pv,1);setTimeout(()=>waAsk(pv),300)}
 function delCust(id){const c=db.customers.find(x=>x.id==id);if(!c)return;const w=c.balance>0.004?`\n\n${c.name} still owes ${m(c.balance)}. That balance will be lost.`:"";if(confirm("Delete customer?"+w)){db.customers=db.customers.filter(x=>x.id!=id);save();render()}}
 /* effect of an invoice / payment on the customer's balance */
 const balEff=v=>(v.payment?-v.paid:v.due)+(v.chqSt=="returned"?v.paid:0);
@@ -439,7 +509,7 @@ function vInv(){
  <div class="row"><span class="mu">From</span><input type="date" value="${fd}" onchange="fd=this.value;render()"><span class="mu">To</span><input type="date" value="${td}" onchange="td=this.value;render()"><input placeholder="Search customer / invoice no" value="${esc(fq)}" onchange="fq=this.value;render()" style="flex:1;min-width:180px"></div>
  <div class="stat" style="margin-bottom:14px"><div>Invoices<b>${sales.length}</b></div><div>Sales total<b>${m(tot)}</b></div><div>Cash collected<b>${m(col)}</b></div><div>Credit given<b>${m(cr)}</b></div></div>
  <table><tr><th>No</th><th>Date</th><th>Customer</th><th class="n">Total</th><th class="n">Paid</th><th class="n">Due</th><th></th></tr>
- ${rows.map(([v])=>{const dp=!v.payment&&dups.has(String(v.no)),cq=v.paid>0&&v.method=="cheque"&&!v.voided;return`<tr class="${v.voided?"vd":""}"><td>${v.no}${dp?` <span class="tag bad">duplicate no</span>`:""}${v.voided?` <span class="tag bad">VOID</span>`:""}</td><td>${new Date(v.date).toLocaleString()}</td><td>${esc(v.cust)}</td><td class="n">${v.payment?"Payment":m(v.total)}</td><td class="n">${m(v.paid)}${v.paid&&v.method=="cheque"?` <span class="tag ${v.chqSt=="returned"?"bad":v.chqSt=="banked"?"ok":""}">cheque ${v.chqSt||"pending"}</span>`:""}</td><td class="n">${m(v.due)}</td><td>${v.voided?"":`${v.payment?"":`<button class="b s" onclick="printInv(byId('${v.id}'))">Print</button> `}${cq?`<button class="b q s" onclick="chqSet('${v.id}')">Cheque</button> `:""}<button class="b r s" onclick="voidInv('${v.id}')">Void</button>`}</td></tr>`}).join("")||`<tr><td colspan=7 class="mu">No invoices for this date range</td></tr>`}</table></div>`}
+ ${rows.map(([v])=>{const dp=!v.payment&&dups.has(String(v.no)),cq=v.paid>0&&v.method=="cheque"&&!v.voided;return`<tr class="${v.voided?"vd":""}"><td>${v.no}${dp?` <span class="tag bad">duplicate no</span>`:""}${v.voided?` <span class="tag bad">VOID</span>`:""}</td><td>${new Date(v.date).toLocaleString()}</td><td>${esc(v.cust)}</td><td class="n">${v.payment?"Payment":m(v.total)}</td><td class="n">${m(v.paid)}${v.paid&&v.method=="cheque"?` <span class="tag ${v.chqSt=="returned"?"bad":v.chqSt=="banked"?"ok":""}">cheque ${v.chqSt||"pending"}</span>`:""}</td><td class="n">${m(v.due)}</td><td>${v.voided?"":`${v.custId?`<button class="b s q" onclick="invWa(byId('${v.id}'))">WhatsApp</button> <button class="b s q" onclick="invSms(byId('${v.id}'))">SMS</button> `:""}${v.payment?"":`<button class="b s" onclick="printInv(byId('${v.id}'))">Print</button> `}${cq?`<button class="b q s" onclick="chqSet('${v.id}')">Cheque</button> `:""}<button class="b r s" onclick="voidInv('${v.id}')">Void</button>`}</td></tr>`}).join("")||`<tr><td colspan=7 class="mu">No invoices for this date range</td></tr>`}</table></div>`}
 
 /* REPORTS */
 const costOf=id=>(db.products.find(p=>p.id==id)||{}).cost||0,icost=i=>i.cost!=null?+i.cost:costOf(i.pid);
@@ -526,6 +596,51 @@ function restore(el){const f=el.files[0];if(!f)return;const r=new FileReader();r
 const mapUrl=l=>{l=(l||"").trim();if(!l)return"";if(/^https?:/i.test(l))return l;if(/^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(l))return"https://www.google.com/maps?q="+l.replace(/\s/g,"");return"https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(l)};
 function gps(id){if(!navigator.geolocation)return alert("GPS is not supported on this device");navigator.geolocation.getCurrentPosition(p=>{$("#"+id).value=p.coords.latitude.toFixed(6)+","+p.coords.longitude.toFixed(6)},()=>alert("Could not get location. Allow location permission (works best on the phone, at the shop)."),{enableHighAccuracy:true,timeout:15000})}
 function openMap(id){const c=db.customers.find(x=>x.id==id);if(c&&c.loc)window.open(mapUrl(c.loc),"_blank")}
+/* ---------- map of the shops (Leaflet + OpenStreetMap) ---------- */
+let LM=null,mapR="",mapBal=false,cbf="",cbt="";
+const llOf=c=>{const k=/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/.exec(pt(c.loc));return k?[+k[1],+k[2]]:null};
+const hav=(a,b)=>{const R=6371,r=x=>x*Math.PI/180,dl=r(b[0]-a[0]),dn=r(b[1]-a[1]),q=Math.sin(dl/2)**2+Math.cos(r(a[0]))*Math.cos(r(b[0]))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(q))};
+function loadLeaflet(){return new Promise((ok,no)=>{if(window.L)return ok();const css=document.createElement("link");css.rel="stylesheet";css.href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css";document.head.appendChild(css);
+ const s=document.createElement("script");s.src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js";s.onload=()=>ok();s.onerror=()=>no(new Error("The map needs internet. Check the connection and try again."));document.head.appendChild(s)})}
+async function showMap(r){mapR=r||"";let ov=document.getElementById("mapov");if(!ov){ov=document.createElement("div");ov.id="mapov";ov.style.cssText="position:fixed;inset:0;z-index:40;background:#fff;display:flex;flex-direction:column";document.body.appendChild(ov)}
+ const R=routeNames();
+ ov.innerHTML=`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 10px;background:#123a36;color:#fff"><b>Shops on map</b>
+ <select id="mapsel" onchange="mapR=this.value;drawMap()" style="max-width:55vw"><option value="">All shops</option>${R.map(x=>`<option value="${esc(x)}" ${rkey(x)==rkey(mapR)?"selected":""}>${esc(x)}</option>`).join("")}</select>
+ <label style="font-size:13px"><input type="checkbox" ${mapBal?"checked":""} onchange="mapBal=this.checked;drawMap()" style="width:auto;min-width:0"> Only shops that owe money</label>
+ <span id="mapinfo" style="font-size:13px;margin-left:auto"></span><button class="b s q" id="mapord" onclick="autoOrder()">Order stops nearest-first</button><button class="b s g" onclick="closeMapOv()">Close</button></div>
+ <div id="mapdiv" style="flex:1;min-height:200px;background:#e8eeed"></div><div id="mapfoot" style="font-size:12px;padding:5px 10px;color:#444;max-height:15vh;overflow:auto"></div>`;
+ try{await loadLeaflet()}catch(e){document.getElementById("mapdiv").innerHTML=`<p style="padding:20px">${esc(e.message)}</p>`;return}
+ drawMap()}
+function closeMapOv(){try{if(LM)LM.remove()}catch(e){}LM=null;const o=document.getElementById("mapov");if(o)o.remove()}
+function popHtml(c,i,num){const p=llOf(c);return`<b>${num?i+". ":""}${esc(c.name)}</b><br>${esc(c.phone||"")}${c.phone?"<br>":""}Outstanding: <b>${m(c.balance)}</b>${c.route?`<br><span class="mu">Route: ${esc(c.route)}</span>`:""}
+ <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap"><button class="b s" onclick="custBills(${c.id})">Bills</button><button class="b s q" onclick="stmt(${c.id})">Statement</button><a class="b s g" style="text-decoration:none" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${p[0]},${p[1]}">Navigate</a></div>`}
+async function drawMap(){const div=document.getElementById("mapdiv");if(!div||!window.L)return;const tk=drawMap.t=(drawMap.t||0)+1;
+ if(LM){try{LM.remove()}catch(e){}LM=null}div.innerHTML="";
+ LM=L.map(div).setView([7.5,80.7],8);L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap contributors"}).addTo(LM);
+ const list=(mapR?routeList(mapR):db.customers.slice()).filter(c=>!mapBal||c.balance>0),on=[],off=[];list.forEach(c=>{const p=llOf(c);p?on.push({c,p}):off.push(c)});const num=!!mapR;
+ on.forEach((x,i)=>{const col=x.c.balance>0?"#c2410c":"#0f766e",ic=L.divIcon({className:"",iconSize:[28,28],iconAnchor:[14,14],html:`<div style="background:${col};color:#fff;border:2px solid #fff;border-radius:50%;width:28px;height:28px;line-height:24px;text-align:center;font-weight:700;font-size:12px;box-shadow:0 1px 4px rgba(0,0,0,.55)">${num?i+1:""}</div>`});
+  L.marker(x.p,{icon:ic}).addTo(LM).bindPopup(popHtml(x.c,i+1,num))});
+ if(on.length)LM.fitBounds(on.map(x=>x.p),{padding:[30,30],maxZoom:15});
+ const info=document.getElementById("mapinfo"),foot=document.getElementById("mapfoot"),ord=document.getElementById("mapord");if(ord)ord.style.display=mapR?"":"none";
+ if(info)info.textContent=`${on.length} shops on the map`;
+ if(foot)foot.innerHTML=`<span style="color:#c2410c">&#9679;</span> owes money &nbsp; <span style="color:#0f766e">&#9679;</span> no balance. Tap a shop to see its bills.${off.length?`<br>No usable location (not on the map): ${off.map(c=>esc(c.name)).join(", ")}`:""}`;
+ if(num&&on.length>1){const pts=on.map(x=>x.p);let line=L.polyline(pts,{color:"#1d4ed8",weight:3,dashArray:"6 6"}).addTo(LM);
+  if(pts.length<=100){try{const ct=new AbortController(),tm=setTimeout(()=>ct.abort(),15000),r=await fetch("https://router.project-osrm.org/route/v1/driving/"+pts.map(p=>p[1]+","+p[0]).join(";")+"?overview=full&geometries=geojson",{signal:ct.signal});clearTimeout(tm);const j=await r.json();
+   if(tk!==drawMap.t)return;if(j.code=="Ok"&&j.routes&&j.routes[0]){LM.removeLayer(line);L.geoJSON(j.routes[0].geometry,{style:{color:"#1d4ed8",weight:4}}).addTo(LM);const km=j.routes[0].distance/1000,mn=Math.round(j.routes[0].duration/60);if(info)info.textContent=`${on.length} shops, ${km.toFixed(0)} km, about ${Math.floor(mn/60)} h ${mn%60} min by road`;return}}catch(e){}}
+  if(foot&&tk==drawMap.t)foot.innerHTML+=`<br>Road route not available now, so the dotted line joins the shops in order.`}}
+function custBills(id,keep){const c=db.customers.find(x=>x.id==id);if(!c)return;if(!keep){cbf="";cbt=""}
+ const L2=db.invoices.filter(v=>v.custId==id&&(!cbf||ld(v.date)>=cbf)&&(!cbt||ld(v.date)<=cbt)).sort((a,b)=>a.date<b.date?1:-1),ok2=L2.filter(v=>!v.voided&&!v.payment),tot=ok2.reduce((a,v)=>a+v.total,0),pay=L2.filter(v=>!v.voided&&v.payment).reduce((a,v)=>a+v.paid,0);
+ openModal(`<b style="font-size:16px">${esc(c.name)}</b><div class="mu">${[c.phone?esc(c.phone):"",c.route?"route "+esc(c.route):""].filter(Boolean).join(" - ")}</div><div style="margin:6px 0 10px">Outstanding now: <b>${m(c.balance)}</b></div>
+ <div class="row"><span class="mu">From</span><input type="date" value="${cbf}" onchange="cbf=this.value;custBills(${id},1)"><span class="mu">To</span><input type="date" value="${cbt}" onchange="cbt=this.value;custBills(${id},1)"><button class="b s q" onclick="cbf=cbt='';custBills(${id},1)">All dates</button></div>
+ <div style="max-height:48vh;overflow:auto"><table><tr><th>Date</th><th>Bill</th><th class="n">Total</th><th class="n">Paid</th><th class="n">Due</th><th></th></tr>
+ ${L2.map(v=>`<tr class="${v.voided?"vd":""}"><td style="white-space:nowrap">${new Date(v.date).toLocaleDateString("en-GB")}</td><td>${v.payment?"Payment":esc(invNo(v))}${v.voided?' <span class="tag bad">VOID</span>':""}</td><td class="n">${v.payment?"-":m(v.total)}</td><td class="n">${m(v.paid)}</td><td class="n">${v.payment?"-":m(v.due)}</td><td>${v.voided||v.payment?"":`<button class="b s" onclick="printInv(byId('${v.id}'))">Print</button>`}</td></tr>`).join("")||`<tr><td colspan=6 class="mu">No bills in this date range.</td></tr>`}</table></div>
+ <p class="mu" style="margin:8px 0">${ok2.length} bills, total ${m(tot)}${pay?`, payments received ${m(pay)}`:""}</p>
+ <div class="row"><button class="b" onclick="closeModal();stmt(${id})">Statement</button><button class="b g" onclick="closeModal();recvPay(${id})">Receive payment</button><button class="b q" onclick="closeModal()">Close</button></div>`,760)}
+function autoOrder(){const r=mapR;if(!r)return;const L2=routeList(r).map(c=>({c,p:llOf(c)})),on=L2.filter(x=>x.p),off=L2.filter(x=>!x.p);if(on.length<2)return alert("Need at least 2 shops with a location.");
+ const go=start=>{if(!confirm("Arrange the "+on.length+" stops nearest-first"+(start?" starting from where you are now":" starting from stop 1")+"? The stop numbers will be changed."))return;
+  let cur=start||on[0].p,left=on.slice(),n=0;while(left.length){let bi=0,bd=1e9;left.forEach((x,i)=>{const d=hav(cur,x.p);if(d<bd){bd=d;bi=i}});const x=left.splice(bi,1)[0];x.c.rno=++n;cur=x.p}
+  off.forEach(x=>x.c.rno=++n);save();drawMap()};
+ if(navigator.geolocation)navigator.geolocation.getCurrentPosition(p=>go([p.coords.latitude,p.coords.longitude]),()=>go(null),{timeout:8000});else go(null)}
 /* turn a saved location (lat,lng / Google Maps link / address text) into something Google Maps directions accepts */
 function pt(loc){loc=String(loc||"").trim();if(!loc)return"";
  let m=/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/.exec(loc);if(m)return m[1]+","+m[2];
@@ -541,6 +656,8 @@ function routeDir(){const r=rtf;if(!r)return;const ok=[],bad=[];
  openModal(`<b style="font-size:16px">Route: ${esc(r)}</b><p class="mu" style="margin:4px 0 10px">Starts from where you are now, then the shops in this order.</p>
  <ol style="margin:0 0 12px;padding-left:22px">${ok.map(x=>`<li>${esc(x.c.name)}${x.c.place?` <span class="mu">(${esc(x.c.place)})</span>`:""}</li>`).join("")}</ol>
  ${bad.length?`<p class="low" style="margin:0 0 12px;font-weight:500">No usable location, left out: ${bad.map(c=>esc(c.name)).join(", ")}. Use 'Use my GPS' at the shop, or paste lat,lng (short maps.app.goo.gl links cannot be used).</p>`:""}
+ <div class="row" style="margin-bottom:10px"><button class="b" onclick="closeModal();showMap(rtf)">See ALL ${ok.length} stops on one map</button><a style="text-decoration:none;display:inline-block;padding:11px 16px;border-radius:8px;font-weight:600;background:#eef2f1;color:#123a36" href="https://www.google.com/maps/dir/${ok.map(x=>encodeURIComponent(x.p)).join("/")}" target="_blank" rel="noopener">All stops in one Google Maps link</a></div>
+ <p class="mu" style="margin:0 0 8px">Google Maps itself keeps only about 10 stops in a trip, so for a long route use the map above, or the parts below (each part is up to 10 stops, in order).</p>
  <div class="row">${parts.map((seg,i)=>{const a=n+1;n+=seg.length;return`<a style="background:var(--tl);color:#fff;text-decoration:none;display:inline-block;padding:11px 16px;border-radius:8px;font-weight:600" href="${esc(link(seg,i))}" target="_blank" rel="noopener">${parts.length>1?`Open part ${i+1} (stops ${a}-${n})`:"Open in Google Maps"}</a>`}).join("")}<button class="b q" onclick="closeModal()">Close</button></div>`,560)}
 function editCust(id){const c=db.customers.find(x=>x.id==id),f=(k,l,v)=>`<div style="margin-bottom:10px"><label class="mu">${l}</label><br><input id="e_${k}" value="${esc(v)}" style="width:100%"></div>`,d=document.createElement("div");
  d.id="md";d.style.cssText="position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:50;display:flex;align-items:center;justify-content:center;padding:14px";
