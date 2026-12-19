@@ -6,7 +6,7 @@ if(navigator.serviceWorker)navigator.serviceWorker.getRegistrations().then(funct
 if(window.caches)caches.keys().then(function(ks){ks.forEach(function(k){caches.delete(k)})}).catch(function(){});
 if(had&&!sessionStorage.getItem("pos_sw")){sessionStorage.setItem("pos_sw","1");setTimeout(function(){location.reload()},400)}}catch(e){}})();</script>
 <script>/* auto-update: every visit asks the server for the newest file; if it is a newer build, reload it */
-(function(){var BUILD="2026-12-15-map";window.POS_BUILD=BUILD;
+(function(){var BUILD="2026-12-19-reps";window.POS_BUILD=BUILD;
 if(!/^https?:/.test(location.protocol))return;
 fetch(location.pathname+"?_="+Date.now(),{cache:"no-store"}).then(function(r){return r.text()}).then(function(t){
  var m=/var BUILD="([^"]+)"/.exec(t);if(!m||m[1]===BUILD)return;
@@ -68,12 +68,14 @@ input,select,textarea{font-size:16px}button.b{min-height:42px}button.s{min-heigh
 </style></head><body>
 <div class="shell"><aside id="side"></aside><div class="mainw"><div class="top" id="top"></div><main id="app"></main></div></div>
 <script>
-const KEY="distributor_pos_v1";
+const ROLE=(()=>{try{const a=JSON.parse(localStorage.getItem("pos_sheet"));if(a&&a.role)return a.role;return localStorage.getItem("pos_role")||"admin"}catch(e){return"admin"}})(),REP=ROLE==="rep";
+const KEY=REP?"distributor_pos_rep_v1":"distributor_pos_v1";
 const SDEF={name:"Weerakkodi Distributors",addr:"",phone:"",email:"",reg:"",bank:"",note:"Thank you for your business!",smsOn:false,smsInv:"",smsBal:"",waInv:"",waBal:"",tax:0,days:30,auth:"",rep:"",reptp:"",prefix:""};
 function norm(d){if(!d||typeof d!="object"||Array.isArray(d))d={};
  for(const k of["products","customers","invoices","expenses","grn"])if(!Array.isArray(d[k]))d[k]=[];
  for(const k of["seq","pid","cid","pseq"])d[k]=+d[k]>0?+d[k]:1;
  if(!d.snap||typeof d.snap!="object")d.snap={};
+ if(!d.pend||typeof d.pend!="object")d.pend={};if(!Array.isArray(d.pend.inv))d.pend.inv=[];if(!Array.isArray(d.pend.cust))d.pend.cust=[];if(!Array.isArray(d.locq))d.locq=[];
  d.settings=Object.assign({},SDEF,d.settings&&typeof d.settings=="object"?d.settings:{});
  d.invoices.forEach(v=>{if(!Array.isArray(v.items))v.items=[]});return d}
 function fixSeq(){const mx=db.invoices.reduce((a,v)=>/^\d+$/.test(v.no)?Math.max(a,+v.no):a,0),mp=db.invoices.reduce((a,v)=>{const k=/^PAY(\d+)$/.exec(String(v.no));return k?Math.max(a,+k[1]):a},0);db.seq=Math.max(db.seq,mx+1);db.pseq=Math.max(db.pseq,mp+1)}
@@ -110,17 +112,18 @@ async function lkGo(){const u=$("#lu").value.trim().toLowerCase(),p=$("#lp").val
  try{
   const r=await post(SHEET_URL,{op:"login",u,p}),salt=newSalt();
   try{localStorage.setItem(LKEY,JSON.stringify({u,salt,h:await hashPw(p,salt)}))}catch(e){}
-  const first=!localStorage.getItem("pos_linked");au={url:SHEET_URL,token:r.token,email:u};saveAu();
+  const first=!localStorage.getItem("pos_linked"),role=r.role||"admin";au={url:SHEET_URL,token:r.token,email:u,role,name:r.name||u,code:r.code||""};saveAu();try{localStorage.setItem("pos_role",role)}catch(e){}
+  if(role!==ROLE){try{sessionStorage.setItem("pos_in","1")}catch(e){}return location.reload()}
   if(first){db.snap={};persist();try{localStorage.setItem("pos_linked","1")}catch(e){}}
   lkFails=0;unlock()
  }catch(e){
   if(e instanceof TypeError)return say(cfg&&cfg.u===u?"Wrong password, or no internet to check it":"Could not reach the sheet. The first login on a device needs internet. If the internet is fine, deploy the Apps Script again with Who has access = Anyone.");
   lkFails++;say(e.message);await new Promise(r=>setTimeout(r,Math.min(lkFails,5)*800))}}
-function unlock(){locked=false;try{sessionStorage.setItem("pos_in","1")}catch(e){}const d=document.getElementById("lk");if(d)d.remove();const sh=document.querySelector(".shell");if(sh)sh.style.display="";lastAct=Date.now();render();if(au)syncNow(1)}
+function unlock(){locked=false;try{sessionStorage.setItem("pos_in","1")}catch(e){}const d=document.getElementById("lk");if(d)d.remove();const sh=document.querySelector(".shell");if(sh)sh.style.display="";lastAct=Date.now();render();if(au)syncNow(1);if(REP)gpsStart()}
 function lock(){locked=true;try{sessionStorage.removeItem("pos_in")}catch(e){}render()}
 function lockCard(){return `<div class="card" style="max-width:640px"><b>Account</b><p class="mu">App version: <b>${window.POS_BUILD||"?"}</b></p><p class="mu">The app locks by itself after ${LOCK_MIN} minutes of no use. To change a password, the owner changes it in the Apps Script (USERS list).</p><div class="row"><button class="b q" onclick="lock()">Lock now</button><button class="b r" onclick="devLogout()">Log out of this device</button></div></div>`}
 ["click","keydown","touchstart"].forEach(ev=>addEventListener(ev,()=>{lastAct=Date.now()},{passive:true}));
-const autoLock=()=>{if(!locked&&Date.now()-lastAct>LOCK_MIN*60000)lock()};setInterval(autoLock,20000);
+const autoLock=()=>{if(!REP&&!locked&&Date.now()-lastAct>LOCK_MIN*60000)lock()};setInterval(autoLock,20000);
 let tab="sale",cart=[],cust="",disc=0,paid="",q="";
 const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){alert("Save failed: "+e)}};
 const save=()=>{persist();queueSync()};
@@ -128,16 +131,18 @@ const $=s=>document.querySelector(s);
 const rnd=x=>Math.round((+x||0)*100)/100,byId=id=>db.invoices.find(v=>v.id==id);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const m=n=>"Rs. "+(+n||0).toLocaleString("en-LK",{minimumFractionDigits:2,maximumFractionDigits:2});
-const tabs=[["sale","Sale"],["products","Products"],["grn","GRN"],["customers","Customers"],["invoices","Invoices"],["expenses","Expenses"],["reports","Reports"],["settings","Settings"]];
+const tabs=REP?[["sale","Sale"],["customers","Customers"],["invoices","My bills"],["settings","Settings"]]:[["sale","Sale"],["products","Products"],["grn","GRN"],["customers","Customers"],["invoices","Invoices"],["expenses","Expenses"],["reports","Reports"],["reps","Reps"],["settings","Settings"]];
+const tabsNow=()=>tabs.filter(t=>t[0]!="reps"||au);
 const ic={grn:'<path d="M12 3v11m0 0-4-4m4 4 4-4"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',sale:'<path d="M3 5h2.2l2 10h9.8l2-7.5H6"/><circle cx="9.5" cy="19" r="1.4"/><circle cx="16.5" cy="19" r="1.4"/>',products:'<path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="m3 7.5 9 4.5 9-4.5M12 12v9"/>',customers:'<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.6 2.7-6 6-6s6 2.4 6 6"/><path d="M16 5.2a3 3 0 0 1 0 5.6M18 14.4c2 .7 3 2.6 3 5.6"/>',invoices:'<path d="M6 3h8.5L19 7.5V21H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/>',expenses:'<path d="M3 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 7l12-3v3M16 14h3"/>',reports:'<path d="M4 20V11M10 20V4M16 20v-6M22 20H2"/>',settings:'<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'};
+ic.reps=ic.customers;
 function nav(){if(locked)return;
  const td=new Date().toDateString(),ts=db.invoices.filter(v=>!v.payment&&!v.voided&&new Date(v.date).toDateString()==td).reduce((a,v)=>a+v.total,0);
  document.title=(db.settings.name||"POS")+" POS";
  $("#side").innerHTML=`<div class="brand"><svg viewBox="0 0 40 40"><path d="M4 9h18v18H4zM22 14h7l6 7v6H22"/><circle cx="11" cy="29" r="3.5"/><circle cx="29" cy="29" r="3.5"/></svg><div><b>${esc(db.settings.name||"POS")}</b><span>Billing &amp; stock</span></div></div>`
- +tabs.map(t=>`<button class="${tab==t[0]?"on":""}" onclick="tab='${t[0]}';render()"><svg viewBox="0 0 24 24">${ic[t[0]]}</svg>${t[1]}</button>`).join("")
- +`<div class="today"><span>Today’s sales</span><b>${m(ts)}</b><span class="cl" onclick="tab='settings';render()">${cloudTxt()}</span><span class="cl" onclick="lock()">Lock</span></div>`;
- $("#top").innerHTML=`<h2>${tabs.find(t=>t[0]==tab)[1]}</h2><span class="mu">${new Date().toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</span>`}
-function render(){if(locked){if(!document.getElementById("lk"))showLock();return}nav();$("#app").innerHTML=({sale:vSale,products:vProd,grn:vGrn,customers:vCust,invoices:vInv,reports:vRep,expenses:vExp,settings:vSet})[tab]()}
+ +tabsNow().map(t=>`<button class="${tab==t[0]?"on":""}" onclick="tab='${t[0]}';render()"><svg viewBox="0 0 24 24">${ic[t[0]]}</svg>${t[1]}</button>`).join("")
+ +`<div class="today">${REP?"":`<span>Today’s sales</span><b>${m(ts)}</b>`}<span class="cl" onclick="tab='settings';render()">${cloudTxt()}</span><span class="cl" onclick="lock()">Lock</span></div>`;
+ $("#top").innerHTML=`<h2>${(tabsNow().find(t=>t[0]==tab)||tabs[0])[1]}</h2><span class="mu">${new Date().toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</span>${REP?gpsChip():""}`}
+function render(){if(locked){if(!document.getElementById("lk"))showLock();return}const V=REP?{sale:vSale,customers:vCustRep,invoices:vBillsRep,settings:vSetRep}:{sale:vSale,products:vProd,grn:vGrn,customers:vCust,invoices:vInv,reports:vRep,expenses:vExp,reps:vReps,settings:vSet};if(!V[tab]||(tab=="reps"&&!au))tab="sale";nav();$("#app").innerHTML=V[tab]()}
 
 /* SALE */
 let ret=0,rets=[],so="",pm="cash",chq="",cob=0;
@@ -164,7 +169,7 @@ function vSale(){
 function keepFocus(fn){const v=fn();$("#app").innerHTML=v;const e=$("#q");if(e){e.focus();e.setSelectionRange(q.length,q.length)}}
 function addCart(id){const p=db.products.find(x=>x.id==id);const l=cart.find(i=>i.pid==id);if(l)l.qty++;else cart.push({pid:id,name:p.name,qty:1,free:0,price:p.price,disc:0});render()}
 function addRet(){const id=$("#rp").value;if(!id)return;const p=db.products.find(x=>x.id==id),l=rets.find(r=>r.pid==id);if(l)l.qty++;else rets.push({pid:p.id,name:p.name,qty:1,price:p.price,restock:true});render()}
-async function pullSeq(){try{const r=await Promise.race([api("/api/database/records/settings?limit=1"),new Promise((_,j)=>setTimeout(j,2500))]),c=r&&r[0]&&r[0].counters;if(c){db.seq=Math.max(db.seq,+c.seq||1);db.pseq=Math.max(db.pseq,+c.pseq||1)}}catch(e){}}
+async function pullSeq(){if(REP)return;try{const r=await Promise.race([api("/api/database/records/settings?limit=1"),new Promise((_,j)=>setTimeout(j,2500))]),c=r&&r[0]&&r[0].counters;if(c){db.seq=Math.max(db.seq,+c.seq||1);db.pseq=Math.max(db.pseq,+c.pseq||1)}}catch(e){}}
 function salePre(){const k=calc(),pd=paid===""?k.tot:Math.min(Math.max(+paid||0,0),k.tot),due=rnd(k.tot-pd-k.cn);
  if(due>0&&!cust){alert("Credit sale needs a customer selected");return null}
  if(k.cn>0&&!cust){alert("Returns are more than the bill. Select a customer so the extra credit stays on their account.");return null}
@@ -175,8 +180,8 @@ function makeSale(){const P=salePre();if(!P)return null;const{k,pd,due}=P,pf=id=
  cart.forEach(i=>{pf(i.pid).stock-=i.qty+i.free});
  rets.forEach(r=>{const p=pf(r.pid);if(r.restock&&p)p.stock+=r.qty});
  if(c)c.balance=rnd(c.balance+due);
- const inv={id:uid(),no:db.seq++,date:new Date().toISOString(),cust:c?c.name:"Walk-in",custId:c?c.id:"",so,method:pm,chq:pm=="cheque"?chq:"",items:cart.map(i=>({...i,rp:(pf(i.pid)||{}).rp||0,cost:(pf(i.pid)||{}).cost||0})),rets:rets.map(r=>({...r,cost:(pf(r.pid)||{}).cost||0})),sub:k.sub,disc:k.disc,supply:k.supply,ret:rnd(retTot()),tax:k.tax,taxRate:+db.settings.tax||0,total:k.tot,paid:pd,due};
- db.invoices.unshift(inv);save();return inv}
+ const inv={id:uid(),no:REP?repNo(false):db.seq++,rep:REP?repU():"",date:new Date().toISOString(),cust:c?c.name:"Walk-in",custId:c?c.id:"",so,method:pm,chq:pm=="cheque"?chq:"",items:cart.map(i=>({...i,rp:(pf(i.pid)||{}).rp||0,cost:(pf(i.pid)||{}).cost||0})),rets:rets.map(r=>({...r,cost:(pf(r.pid)||{}).cost||0})),sub:k.sub,disc:k.disc,supply:k.supply,ret:rnd(retTot()),tax:k.tax,taxRate:+db.settings.tax||0,total:k.tot,paid:pd,due};
+ db.invoices.unshift(inv);if(REP){db.pend.inv.push(inv.id);markLoc(inv.no)}save();return inv}
 async function checkout(){
  if(cob)return;if(!cart.length)return alert("Cart is empty");
  if(cart.some(i=>!db.products.find(x=>x.id==i.pid)))return alert("A product in the cart was deleted. Remove it and try again.");
@@ -474,7 +479,7 @@ function recvPay(id){const c=db.customers.find(x=>x.id==id);if(!(c.balance>0))re
  const v=rnd(+prompt(`${c.name} owes ${m(c.balance)}. Amount received:`));if(!(v>0))return;
  if(v>c.balance+0.004)return alert(`That is more than the outstanding balance (${m(c.balance)}). Enter ${m(c.balance)} or less.`);
  const ch=confirm("Paid by CHEQUE?\nOK = Cheque, Cancel = Cash"),cq=ch?(prompt("Cheque no / bank / date (optional)")||""):"";
- c.balance=rnd(c.balance-v);db.invoices.unshift({id:uid(),no:"PAY"+db.pseq++,date:new Date().toISOString(),cust:c.name,custId:id,items:[],sub:0,disc:0,total:0,paid:v,due:0,method:ch?"cheque":"cash",chq:cq,payment:true});const pv=db.invoices[0];save();render();if(db.settings.smsOn)invSms(pv,1);setTimeout(()=>waAsk(pv),300)}
+ c.balance=rnd(c.balance-v);db.invoices.unshift({id:uid(),no:REP?repNo(true):"PAY"+db.pseq++,rep:REP?repU():"",date:new Date().toISOString(),cust:c.name,custId:id,items:[],sub:0,disc:0,total:0,paid:v,due:0,method:ch?"cheque":"cash",chq:cq,payment:true});const pv=db.invoices[0];if(REP){db.pend.inv.push(pv.id);markLoc(pv.no)}save();render();if(db.settings.smsOn)invSms(pv,1);setTimeout(()=>waAsk(pv),300)}
 function delCust(id){const c=db.customers.find(x=>x.id==id);if(!c)return;const w=c.balance>0.004?`\n\n${c.name} still owes ${m(c.balance)}. That balance will be lost.`:"";if(confirm("Delete customer?"+w)){db.customers=db.customers.filter(x=>x.id!=id);save();render()}}
 /* effect of an invoice / payment on the customer's balance */
 const balEff=v=>(v.payment?-v.paid:v.due)+(v.chqSt=="returned"?v.paid:0);
@@ -509,7 +514,7 @@ function vInv(){
  <div class="row"><span class="mu">From</span><input type="date" value="${fd}" onchange="fd=this.value;render()"><span class="mu">To</span><input type="date" value="${td}" onchange="td=this.value;render()"><input placeholder="Search customer / invoice no" value="${esc(fq)}" onchange="fq=this.value;render()" style="flex:1;min-width:180px"></div>
  <div class="stat" style="margin-bottom:14px"><div>Invoices<b>${sales.length}</b></div><div>Sales total<b>${m(tot)}</b></div><div>Cash collected<b>${m(col)}</b></div><div>Credit given<b>${m(cr)}</b></div></div>
  <table><tr><th>No</th><th>Date</th><th>Customer</th><th class="n">Total</th><th class="n">Paid</th><th class="n">Due</th><th></th></tr>
- ${rows.map(([v])=>{const dp=!v.payment&&dups.has(String(v.no)),cq=v.paid>0&&v.method=="cheque"&&!v.voided;return`<tr class="${v.voided?"vd":""}"><td>${v.no}${dp?` <span class="tag bad">duplicate no</span>`:""}${v.voided?` <span class="tag bad">VOID</span>`:""}</td><td>${new Date(v.date).toLocaleString()}</td><td>${esc(v.cust)}</td><td class="n">${v.payment?"Payment":m(v.total)}</td><td class="n">${m(v.paid)}${v.paid&&v.method=="cheque"?` <span class="tag ${v.chqSt=="returned"?"bad":v.chqSt=="banked"?"ok":""}">cheque ${v.chqSt||"pending"}</span>`:""}</td><td class="n">${m(v.due)}</td><td>${v.voided?"":`${v.custId?`<button class="b s q" onclick="invWa(byId('${v.id}'))">WhatsApp</button> <button class="b s q" onclick="invSms(byId('${v.id}'))">SMS</button> `:""}${v.payment?"":`<button class="b s" onclick="printInv(byId('${v.id}'))">Print</button> `}${cq?`<button class="b q s" onclick="chqSet('${v.id}')">Cheque</button> `:""}<button class="b r s" onclick="voidInv('${v.id}')">Void</button>`}</td></tr>`}).join("")||`<tr><td colspan=7 class="mu">No invoices for this date range</td></tr>`}</table></div>`}
+ ${rows.map(([v])=>{const dp=!v.payment&&dups.has(String(v.no)),cq=v.paid>0&&v.method=="cheque"&&!v.voided;return`<tr class="${v.voided?"vd":""}"><td>${v.no}${dp?` <span class="tag bad">duplicate no</span>`:""}${v.voided?` <span class="tag bad">VOID</span>`:""}</td><td>${new Date(v.date).toLocaleString()}</td><td>${esc(v.cust)}${v.rep?` <span class="tag">${esc(repName(v.rep))}</span>`:""}</td><td class="n">${v.payment?"Payment":m(v.total)}</td><td class="n">${m(v.paid)}${v.paid&&v.method=="cheque"?` <span class="tag ${v.chqSt=="returned"?"bad":v.chqSt=="banked"?"ok":""}">cheque ${v.chqSt||"pending"}</span>`:""}</td><td class="n">${m(v.due)}</td><td>${v.voided?"":`${v.custId?`<button class="b s q" onclick="invWa(byId('${v.id}'))">WhatsApp</button> <button class="b s q" onclick="invSms(byId('${v.id}'))">SMS</button> `:""}${v.payment?"":`<button class="b s" onclick="printInv(byId('${v.id}'))">Print</button> `}${cq?`<button class="b q s" onclick="chqSet('${v.id}')">Cheque</button> `:""}<button class="b r s" onclick="voidInv('${v.id}')">Void</button>`}</td></tr>`}).join("")||`<tr><td colspan=7 class="mu">No invoices for this date range</td></tr>`}</table></div>`}
 
 /* REPORTS */
 const costOf=id=>(db.products.find(p=>p.id==id)||{}).cost||0,icost=i=>i.cost!=null?+i.cost:costOf(i.pid);
@@ -635,7 +640,7 @@ function custBills(id,keep){const c=db.customers.find(x=>x.id==id);if(!c)return;
  <div style="max-height:48vh;overflow:auto"><table><tr><th>Date</th><th>Bill</th><th class="n">Total</th><th class="n">Paid</th><th class="n">Due</th><th></th></tr>
  ${L2.map(v=>`<tr class="${v.voided?"vd":""}"><td style="white-space:nowrap">${new Date(v.date).toLocaleDateString("en-GB")}</td><td>${v.payment?"Payment":esc(invNo(v))}${v.voided?' <span class="tag bad">VOID</span>':""}</td><td class="n">${v.payment?"-":m(v.total)}</td><td class="n">${m(v.paid)}</td><td class="n">${v.payment?"-":m(v.due)}</td><td>${v.voided||v.payment?"":`<button class="b s" onclick="printInv(byId('${v.id}'))">Print</button>`}</td></tr>`).join("")||`<tr><td colspan=6 class="mu">No bills in this date range.</td></tr>`}</table></div>
  <p class="mu" style="margin:8px 0">${ok2.length} bills, total ${m(tot)}${pay?`, payments received ${m(pay)}`:""}</p>
- <div class="row"><button class="b" onclick="closeModal();stmt(${id})">Statement</button><button class="b g" onclick="closeModal();recvPay(${id})">Receive payment</button><button class="b q" onclick="closeModal()">Close</button></div>`,760)}
+ <div class="row">${REP?"":`<button class="b" onclick="closeModal();stmt(${id})">Statement</button>`}<button class="b g" onclick="closeModal();recvPay(${id})">Receive payment</button><button class="b q" onclick="closeModal()">Close</button></div>`,760)}
 function autoOrder(){const r=mapR;if(!r)return;const L2=routeList(r).map(c=>({c,p:llOf(c)})),on=L2.filter(x=>x.p),off=L2.filter(x=>!x.p);if(on.length<2)return alert("Need at least 2 shops with a location.");
  const go=start=>{if(!confirm("Arrange the "+on.length+" stops nearest-first"+(start?" starting from where you are now":" starting from stop 1")+"? The stop numbers will be changed."))return;
   let cur=start||on[0].p,left=on.slice(),n=0;while(left.length){let bi=0,bd=1e9;left.forEach((x,i)=>{const d=hav(cur,x.p);if(d<bd){bd=d;bi=i}});const x=left.splice(bi,1)[0];x.c.rno=++n;cur=x.p}
@@ -735,14 +740,14 @@ const SP={
  invoices:{ep:"invoices",loc:()=>db.invoices,set:a=>db.invoices=a.sort((x,y)=>x.date<y.date?1:-1),nodel:1,
   fetch:async()=>{const [iv,it]=await Promise.all([getAll("invoices"),getAll("invoice_items")]),g={};it.forEach(i=>(g[i.invoice_id]=g[i.invoice_id]||[]).push(i));return iv.map(v=>({...v,items:g[v.id]||[]}))},
   push:async rows=>{await up("invoices",rows.map(({items,...r})=>r));await up("invoice_items",rows.flatMap(r=>r.items))},
-  to:v=>({id:String(v.id),no:String(v.no),invoice_date:v.date,customer_id:v.custId===""||v.custId==null?null:String(v.custId),customer_name:v.cust,sales_order:v.so||"",subtotal:v.sub||0,discount:v.disc||0,supply:v.supply??((v.sub||0)-(v.disc||0)),returns_value:v.ret||0,tax:v.tax||0,tax_rate:v.taxRate||0,total:v.total||0,paid:v.paid||0,due:v.due||0,is_payment:!!v.payment,pay_method:v.method||"cash",cheque_no:v.chq||"",voided:!!v.voided,chq_status:v.chqSt||"pending",
+  to:v=>({id:String(v.id),no:String(v.no),invoice_date:v.date,customer_id:v.custId===""||v.custId==null?null:String(v.custId),customer_name:v.cust,sales_order:v.so||"",subtotal:v.sub||0,discount:v.disc||0,supply:v.supply??((v.sub||0)-(v.disc||0)),returns_value:v.ret||0,tax:v.tax||0,tax_rate:v.taxRate||0,total:v.total||0,paid:v.paid||0,due:v.due||0,is_payment:!!v.payment,pay_method:v.method||"cash",cheque_no:v.chq||"",voided:!!v.voided,chq_status:v.chqSt||"pending",rep:v.rep||"",
    items:[...(v.items||[]).map((i,x)=>({id:v.id+"-"+x,invoice_id:String(v.id),product_id:String(i.pid),name:i.name,qty:i.qty,free:i.free||0,price:i.price,discount:i.disc||0,retailer_price:i.rp||0,cost:i.cost??null,is_return:false,restock:false})),
     ...(v.rets||[]).map((i,x)=>({id:v.id+"-r"+x,invoice_id:String(v.id),product_id:String(i.pid),name:i.name,qty:i.qty,free:0,price:i.price,discount:0,retailer_price:0,cost:i.cost??null,is_return:true,restock:!!i.restock}))]}),
   from:r=>{const ix=i=>parseInt(String(i.id).split("-").pop().replace("r",""))||0,all=[...(r.items||[])],cs=i=>i.cost!=null?{cost:+i.cost}:{};
    return{id:+r.id,no:/^\d+$/.test(r.no)?+r.no:r.no,date:new Date(r.invoice_date).toISOString(),cust:r.customer_name,custId:r.customer_id==null?"":+r.customer_id,so:r.sales_order||"",
    items:all.filter(i=>!i.is_return).sort((a,b)=>ix(a)-ix(b)).map(i=>({pid:+i.product_id,name:i.name,qty:+i.qty,free:+i.free,price:+i.price,disc:+i.discount,rp:+i.retailer_price,...cs(i)})),
    rets:all.filter(i=>i.is_return).sort((a,b)=>ix(a)-ix(b)).map(i=>({pid:+i.product_id,name:i.name,qty:+i.qty,price:+i.price,restock:!!i.restock,...cs(i)})),
-   sub:+r.subtotal,disc:+r.discount,supply:+r.supply,ret:+r.returns_value,tax:+r.tax,taxRate:+r.tax_rate,total:+r.total,paid:+r.paid,due:+r.due,method:r.pay_method||"cash",chq:r.cheque_no||"",...(r.is_payment?{payment:true}:{}),...(r.voided?{voided:true}:{}),...(r.chq_status&&r.chq_status!="pending"?{chqSt:r.chq_status}:{})}}},
+   sub:+r.subtotal,disc:+r.discount,supply:+r.supply,ret:+r.returns_value,tax:+r.tax,taxRate:+r.tax_rate,total:+r.total,paid:+r.paid,due:+r.due,method:r.pay_method||"cash",chq:r.cheque_no||"",...(r.rep?{rep:r.rep}:{}),...(r.is_payment?{payment:true}:{}),...(r.voided?{voided:true}:{}),...(r.chq_status&&r.chq_status!="pending"?{chqSt:r.chq_status}:{})}}},
  expenses:{ep:"expenses",opt:1,loc:()=>db.expenses,set:a=>db.expenses=a.sort((x,y)=>x.date<y.date?1:-1),
   to:e=>({id:String(e.id),exp_date:e.date,category:e.cat,note:e.note||"",amount:e.amount||0}),
   from:r=>({id:+r.id,date:String(r.exp_date).slice(0,10),cat:r.category,note:r.note||"",amount:+r.amount||0})},
@@ -762,6 +767,7 @@ function migrate(){const pm={},cm={};
  if(Object.keys(pm).length)cart=[];persist()}
 function queueSync(){if(!au)return;clearTimeout(timer);timer=setTimeout(()=>syncNow(1),2500)}
 async function syncNow(force){
+ if(REP)return repSync(force);
  if(!au||syncing||(!force&&Date.now()-lastS<10000))return;
  syncing=true;lastS=Date.now();sst="Syncing…";nav();let changed=false,skip="";
  try{
@@ -787,12 +793,125 @@ async function syncNow(force){
  syncing=false;SC=null;const a=document.activeElement;
  if(changed&&!cart.length&&!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))render();else nav();
 }
-function devLogout(){if(!confirm("Log out of this device? Your data stays here, but you will need the password and internet to log in again."))return;
+function devLogout(){if(REP&&(db.pend.inv.length||db.pend.cust.length)&&!confirm(db.pend.inv.length+" bill(s) are not sent to the owner yet (no internet?). They stay on this phone and are sent after you log in again with internet. Log out anyway?"))return;if(!confirm("Log out of this device? Your data stays here, but you will need the password and internet to log in again."))return;
  if(au){try{call({op:"logout"}).catch(()=>{})}catch(e){}}
  au=null;saveAu();sst="";try{localStorage.removeItem(LKEY)}catch(e){}lock()}
 function cloudCard(){return `<div class="card" style="max-width:640px"><b>Google Sheet sync</b><p class="mu">Logged in as ${esc(au?au.email:"")}.<br>${esc(sst||"")}</p><div class="row"><button class="b g" onclick="syncNow(1)">Sync now</button></div></div>`}
+
+/* ================= SALES REPS ================= */
+const repU=()=>au&&au.email||"",repCode=()=>au&&au.code||"X",pad4=n=>String(n).padStart(4,"0");
+const repNo=pay=>repCode()+"-"+(pay?"P"+pad4(db.pseq++):pad4(db.seq++));
+function repEff(v){(v.items||[]).forEach(i=>{const p=db.products.find(x=>x.id==i.pid);if(p)p.stock=rnd(p.stock-i.qty-(i.free||0))});
+ (v.rets||[]).forEach(r=>{const p=db.products.find(x=>x.id==r.pid);if(p&&r.restock)p.stock=rnd(p.stock+r.qty)});
+ const c=db.customers.find(x=>x.id==v.custId);if(c)c.balance=rnd(c.balance+(v.payment?-v.paid:v.due))}
+/* phone side: send what is waiting, then take the owner's latest products / shops / my own bills */
+async function repSync(force){
+ if(!au||syncing||(!force&&Date.now()-lastS<10000))return;
+ syncing=true;lastS=Date.now();sst="Syncing…";nav();
+ try{
+  const ids=new Set(db.pend.inv),cids=new Set(db.pend.cust),invs=db.invoices.filter(v=>ids.has(v.id)).slice(0,100),custs=db.customers.filter(c=>cids.has(c.id)).slice(0,50),locs=db.locq.slice(0,300);
+  if(invs.length||custs.length||locs.length){
+   await call({op:"repPush",invoices:invs.map(v=>SP.invoices.to(v)),customers:custs.map(c=>SP.customers.to(c)),locs});
+   const sv=new Set(invs.map(v=>v.id)),sc=new Set(custs.map(c=>c.id));
+   db.pend.inv=db.pend.inv.filter(i=>!sv.has(i));db.pend.cust=db.pend.cust.filter(i=>!sc.has(i));db.locq=db.locq.slice(locs.length);persist()}
+  const r=await call({op:"repPull"}),pend=new Set(db.pend.inv),keepC=db.customers.filter(c=>db.pend.cust.includes(c.id)),local=db.invoices.filter(v=>pend.has(v.id)),g={};
+  r.invoice_items.forEach(i=>(g[i.invoice_id]=g[i.invoice_id]||[]).push(i));
+  db.products=r.products.map(SP.products.from);db.customers=r.customers.map(SP.customers.from);
+  keepC.forEach(c=>{if(!db.customers.some(x=>x.id==c.id))db.customers.push(c)});
+  db.invoices=[...local,...r.invoices.map(v=>SP.invoices.from({...v,items:g[v.id]||[]})).filter(v=>!pend.has(v.id))].sort((a,b)=>a.date<b.date?1:-1);
+  local.forEach(repEff);
+  Object.assign(db.settings,r.settings||{},{smsOn:false,rep:r.rep.name});
+  if(r.rep.code&&au.code!==r.rep.code){au.code=r.rep.code;saveAu()}
+  const rx=new RegExp("^"+repCode()+"-(P?)(\\d+)$");let ms=0,mp=0;db.invoices.forEach(v=>{const k=rx.exec(String(v.no));if(k){if(k[1])mp=Math.max(mp,+k[2]);else ms=Math.max(ms,+k[2])}});db.seq=Math.max(db.seq,ms+1);db.pseq=Math.max(db.pseq,mp+1);
+  persist();sst="Synced "+new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
+ }catch(e){if(/log in again/i.test(e.message)){au=null;saveAu();sst="";alert("Your login has ended. Please log in again.");lock()}else sst=e instanceof TypeError?"Offline - will retry":"Sync error: "+e.message}
+ syncing=false;const a=document.activeElement;
+ if(!cart.length&&!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))render();else nav()}
+/* where am I (only while the app is open) */
+let gpsErr="",lastFix=null,lastRec=null,wl=null;
+const gpsOn=()=>REP&&!!lastFix&&Date.now()-lastFix.t<300000&&!gpsErr;
+const gpsChip=()=>`<span class="tag ${gpsOn()?"":"bad"}" style="margin-left:8px" ${gpsErr?`title="${esc(gpsErr)}"`:""}>${gpsOn()?"GPS on":"GPS off"}</span>`;
+function gpsTick(force){if(!REP||!navigator.geolocation||(document.hidden&&!force))return;
+ navigator.geolocation.getCurrentPosition(p=>{const was=gpsOn();gpsErr="";const f={lat:+p.coords.latitude.toFixed(6),lng:+p.coords.longitude.toFixed(6),acc:Math.round(p.coords.accuracy||0),t:Date.now()};lastFix=f;
+  if(!lastRec||hav([lastRec.lat,lastRec.lng],[f.lat,f.lng])*1000>30||f.t-lastRec.t>300000){lastRec=f;db.locq.push({id:uid(),ts:new Date(f.t).toISOString(),lat:f.lat,lng:f.lng,acc:f.acc,kind:"ping",ref:""});if(db.locq.length>3000)db.locq=db.locq.slice(-3000);persist()}
+  if(!was)nav()},e=>{const w=gpsOn();gpsErr=e&&e.code==1?"Location is blocked. Allow location for this site in the browser settings.":"Cannot get the location right now";if(w||!lastFix)nav()},{enableHighAccuracy:true,timeout:20000,maximumAge:15000})}
+function markLoc(ref){if(!REP)return;const add=f=>{db.locq.push({id:uid(),ts:new Date().toISOString(),lat:f.lat,lng:f.lng,acc:f.acc,kind:"bill",ref:String(ref)});persist()};
+ if(lastFix&&Date.now()-lastFix.t<600000)add(lastFix);else if(navigator.geolocation)navigator.geolocation.getCurrentPosition(p=>add({lat:+p.coords.latitude.toFixed(6),lng:+p.coords.longitude.toFixed(6),acc:Math.round(p.coords.accuracy||0)}),()=>{},{timeout:8000,maximumAge:60000})}
+async function wlReq(){if(!REP||document.hidden||!navigator.wakeLock)return;try{if(localStorage.getItem("pos_keepon")==="0")return}catch(e){}try{wl=await navigator.wakeLock.request("screen")}catch(e){}}
+let gpsOnce=false;function gpsStart(){if(!REP)return;try{if(!localStorage.getItem("pos_gpsinfo")){alert("Your phone location is shared with the owner while this app is open (so the owner can see your route and where you made bills). When asked, tap Allow for location.");localStorage.setItem("pos_gpsinfo","1")}}catch(e){}gpsTick(true);wlReq()}
+if(REP){setInterval(()=>gpsTick(),30000);document.addEventListener("visibilitychange",()=>{if(!document.hidden){gpsTick(true);wlReq()}})}
+function useGps(){if(!navigator.geolocation)return alert("This phone cannot give a location");navigator.geolocation.getCurrentPosition(p=>{const e=$("#cg");if(e)e.value=p.coords.latitude.toFixed(6)+","+p.coords.longitude.toFixed(6)},er=>alert(er&&er.code==1?"Location is blocked. Allow location for this site in the browser settings.":"Cannot get the location right now"),{enableHighAccuracy:true,timeout:20000})}
+/* rep screens */
+let cq2="",rbf="today";
+function repCustRows(){const qq=cq2.toLowerCase(),rows=db.customers.filter(c=>!qq||(c.name+" "+(c.phone||"")+" "+(c.place||c.address||"")+" "+(c.route||"")).toLowerCase().includes(qq)).sort((a,b)=>String(a.route||"").localeCompare(String(b.route||""))||(a.rno||0)-(b.rno||0)||String(a.name).localeCompare(String(b.name)));
+ return`<table><tr><th>Shop</th><th>Route</th><th class="n">Outstanding</th><th></th></tr>${rows.map(c=>`<tr><td>${esc(c.name)}<div class="mu">${esc(c.phone||"")}</div></td><td>${esc(c.route||"")}${c.rno?` <span class="tag">#${c.rno}</span>`:""}</td><td class="n ${c.balance>0?"low":""}">${m(c.balance)}</td><td><button class="b g s" onclick="recvPay(${c.id})">Receive payment</button> <button class="b s" onclick="custBills(${c.id})">Bills</button></td></tr>`).join("")||`<tr><td colspan=4 class="mu">No shops</td></tr>`}</table>`}
+function vCustRep(){const R=routeNames();
+ return`<div class="card"><b>Add a new shop</b><div class="row" style="margin-top:8px"><input id="cn" placeholder="Shop name" style="flex:1 1 100%"><input id="cp" placeholder="Phone"><input id="ca" placeholder="Address" style="flex:1 1 100%"><input id="cr" list="rts" placeholder="Route"><datalist id="rts">${R.map(x=>`<option value="${esc(x)}">`).join("")}</datalist><input id="cg" placeholder="Location (lat,lng)"><button class="b q s" onclick="useGps()">Use my location</button><button class="b g" onclick="addShopRep()">Add shop</button></div></div>
+ <div class="card"><div class="row"><input id="cs" placeholder="Search shop / route" value="${esc(cq2)}" oninput="cq2=this.value;$('#cl').innerHTML=repCustRows()" style="flex:1"></div><div id="cl">${repCustRows()}</div></div>`}
+function addShopRep(){const g=id=>$("#"+id).value.trim(),n=g("cn");if(!n)return alert("Enter the shop name");
+ if(db.customers.some(c=>rkey(c.name)==rkey(n))&&!confirm("A shop named "+n+" is already in the list. Add another one?"))return;
+ const c={id:uid(),name:n,phone:g("cp"),address:g("ca"),tin:"",place:"",loc:g("cg"),route:g("cr"),rno:0,balance:0};db.customers.push(c);db.pend.cust.push(c.id);save();render()}
+function vBillsRep(){const t0=new Date();t0.setHours(0,0,0,0);const from=rbf=="today"?t0.getTime():rbf=="yest"?t0.getTime()-864e5:rbf=="week"?t0.getTime()-6*864e5:0,to=rbf=="yest"?t0.getTime():Infinity,
+ rows=db.invoices.filter(v=>{const t=new Date(v.date).getTime();return t>=from&&t<to}),pend=new Set(db.pend.inv),bt=(k,l)=>`<button class="b s ${rbf==k?"g":""}" onclick="rbf='${k}';render()">${l}</button>`;
+ return`<div class="card"><div class="row">${bt("today","Today")}${bt("yest","Yesterday")}${bt("week","Last 7 days")}${bt("all","All")}</div>
+ <table><tr><th>No</th><th>Time</th><th>Customer</th><th class="n">Total</th><th class="n">Paid</th><th class="n">Due</th><th></th></tr>
+ ${rows.map(v=>`<tr><td>${esc(v.no)}${pend.has(v.id)?` <span class="tag bad">not sent</span>`:""}</td><td>${new Date(v.date).toLocaleString([],{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"})}</td><td>${esc(v.cust)}</td><td class="n">${v.payment?"Payment":m(v.total)}</td><td class="n">${m(v.paid)}</td><td class="n">${m(v.due)}</td><td><button class="b s" onclick="printInv(byId('${v.id}'))">Print</button> <button class="b s q" onclick="invWa(byId('${v.id}'))">WhatsApp</button></td></tr>`).join("")||`<tr><td colspan=7 class="mu">No bills</td></tr>`}</table></div>`}
+function vSetRep(){let keep=true;try{keep=localStorage.getItem("pos_keepon")!=="0"}catch(e){}
+ return`<div class="card" style="max-width:640px"><b>${esc(au.name||au.email)}</b> <span class="mu">(sales rep, code ${esc(au.code||"")})</span><p class="mu">${esc(sst||"")}<br>${db.pend.inv.length||db.pend.cust.length?`<b>${db.pend.inv.length} bill(s) and ${db.pend.cust.length} shop(s) not sent yet.</b><br>`:""}App version: <b>${window.POS_BUILD||"?"}</b></p><div class="row"><button class="b g" onclick="syncNow(1)">Sync now</button><button class="b q" onclick="lock()">Lock now</button><button class="b r" onclick="devLogout()">Log out</button></div></div>
+ <div class="card" style="max-width:640px"><b>Location</b><p class="mu">Your location is shared with the owner while this app is open. ${gpsOn()?"GPS is working.":esc(gpsErr||"Waiting for GPS...")}</p><label class="mu"><input type="checkbox" ${keep?"checked":""} onchange="try{localStorage.setItem('pos_keepon',this.checked?'1':'0')}catch(e){};if(this.checked)wlReq()" style="width:auto;min-width:0"> Keep the screen on while the app is open (helps the GPS)</label></div>`+printCard()}
+/* owner screens */
+let repsC=null,repsErr="",repsBusy=false,rpf=ld(new Date()),rpt=ld(new Date()),rpsel="",LM2=null,rmT=null,rmDate=ld(new Date()),rmRep="";
+const repName=u=>((repsC||[]).find(r=>r.u==u)||{}).n||u;
+async function loadReps(){if(repsBusy||!au)return;repsBusy=true;try{repsC=(await call({op:"repList"})).reps;repsErr=""}catch(e){repsErr=e.message}repsBusy=false;if(tab=="reps")render()}
+async function repAct(op,b){try{const r=await call({op,...b});repsC=r.reps;repsErr="";render();return true}catch(e){alert(e.message);return false}}
+async function addRep(){const g=id=>$("#"+id).value.trim();if(!g("ru")||!g("rn")||!g("rc")||!$("#rp").value)return alert("Fill the username, name, code and password");await repAct("repSave",{u:g("ru"),n:g("rn"),c:g("rc"),p:$("#rp").value,a:true})}
+function repGetU(u){return(repsC||[]).find(r=>r.u==u)}
+function setRepPw(u){const r=repGetU(u),p=prompt("New password for "+r.n+" (at least 6 characters). They will have to log in again.");if(p)repAct("repSave",{u,n:r.n,c:r.c,p})}
+function togRep(u){const r=repGetU(u);if(r.a&&!confirm("Disable "+r.n+"? They are logged out and cannot log in until you enable them again."))return;repAct("repSave",{u,n:r.n,c:r.c,a:!r.a})}
+function delRepU(u){const r=repGetU(u);if(confirm("Delete the login of "+r.n+"? Their old bills stay in your records."))repAct("repDel",{u})}
+const rpSet=k=>{const t=new Date();if(k=="today")rpf=rpt=ld(t);else if(k=="yest")rpf=rpt=ld(new Date(Date.now()-864e5));else if(k=="week"){rpf=ld(new Date(Date.now()-6*864e5));rpt=ld(t)}else{rpf=ld(new Date(t.getFullYear(),t.getMonth(),1));rpt=ld(t)}render()};
+function vReps(){
+ if(!au)return`<div class="card">Reps need the Google Sheet login.</div>`;
+ if(repsC===null&&!repsErr)loadReps();
+ const R=repsC||[],by={};
+ db.invoices.filter(v=>v.rep&&!v.voided&&ld(v.date)>=rpf&&ld(v.date)<=rpt).forEach(v=>{const o=by[v.rep]=by[v.rep]||{b:0,s:0,c:0,cr:0,p:0,sh:new Set()};if(v.payment){o.p++;o.c+=v.paid}else{o.b++;o.s+=v.total;o.c+=v.paid;o.cr+=v.due}if(v.custId!=="")o.sh.add(v.custId)});
+ const us=[...new Set([...R.map(r=>r.u),...Object.keys(by)])],T=us.reduce((a,u)=>{const o=by[u]||{b:0,s:0,c:0,cr:0,p:0};return{b:a.b+o.b,s:a.s+o.s,c:a.c+o.c,cr:a.cr+o.cr,p:a.p+o.p}},{b:0,s:0,c:0,cr:0,p:0}),bt=(k,l)=>`<button class="b s" onclick="rpSet('${k}')">${l}</button>`;
+ const det=rpsel?db.invoices.filter(v=>v.rep==rpsel&&!v.voided&&ld(v.date)>=rpf&&ld(v.date)<=rpt):[];
+ return`<div class="card"><div class="row"><b>Sales reps</b><span class="mu" style="margin-left:auto">Reps can sell, add shops and take payments. They never see cost prices, reports or other reps' bills.</span></div>${repsErr?`<p class="low">${esc(repsErr)}</p>`:""}
+ <div class="row"><input id="ru" placeholder="Username (small letters)" autocapitalize="none"><input id="rn" placeholder="Name"><input id="rc" placeholder="Code (A, R1)" style="max-width:110px"><input id="rp" type="text" placeholder="Password (6+)"><button class="b g" onclick="addRep()">Add rep</button></div>
+ <table><tr><th>Name</th><th>Username</th><th>Code</th><th>Status</th><th></th></tr>${R.map(r=>`<tr><td>${esc(r.n)}</td><td>${esc(r.u)}</td><td>${esc(r.c)}</td><td>${r.a?"Active":`<span class="tag bad">Disabled</span>`}</td><td><button class="b s" onclick="setRepPw('${esc(r.u)}')">Set password</button> <button class="b s q" onclick="togRep('${esc(r.u)}')">${r.a?"Disable":"Enable"}</button> <button class="b s r" onclick="delRepU('${esc(r.u)}')">Delete</button></td></tr>`).join("")||`<tr><td colspan=5 class="mu">${repsC===null&&!repsErr?"Loading...":"No reps yet"}</td></tr>`}</table></div>
+ <div class="card"><div class="row"><b>Rep sales</b>${bt("today","Today")}${bt("yest","Yesterday")}${bt("week","Last 7 days")}${bt("month","This month")}<span class="mu">From</span><input type="date" value="${rpf}" onchange="rpf=this.value;render()"><span class="mu">To</span><input type="date" value="${rpt}" onchange="rpt=this.value;render()"><button class="b g s" onclick="showRepMap()" style="margin-left:auto">Live location map</button></div>
+ <table><tr><th>Rep</th><th class="n">Bills</th><th class="n">Sales</th><th class="n">Money collected</th><th class="n">Credit given</th><th class="n">Payments taken</th><th class="n">Shops</th></tr>
+ ${us.map(u=>{const o=by[u]||{b:0,s:0,c:0,cr:0,p:0,sh:new Set()};return`<tr style="cursor:pointer;${rpsel==u?"background:#eef2f1":""}" onclick="rpsel=rpsel=='${esc(u)}'?'':'${esc(u)}';render()"><td>${esc(repName(u))}</td><td class="n">${o.b}</td><td class="n">${m(o.s)}</td><td class="n">${m(o.c)}</td><td class="n">${m(o.cr)}</td><td class="n">${o.p}</td><td class="n">${o.sh.size}</td></tr>`}).join("")||`<tr><td colspan=7 class="mu">No rep bills in this period</td></tr>`}
+ <tr><td><b>Total</b></td><td class="n"><b>${T.b}</b></td><td class="n"><b>${m(T.s)}</b></td><td class="n"><b>${m(T.c)}</b></td><td class="n"><b>${m(T.cr)}</b></td><td class="n"><b>${T.p}</b></td><td></td></tr></table><div class="mu">Tap a rep to see their bills.</div></div>
+ ${rpsel?`<div class="card"><b>${esc(repName(rpsel))} - bills</b><table><tr><th>No</th><th>Date</th><th>Customer</th><th class="n">Total</th><th class="n">Paid</th><th class="n">Due</th></tr>${det.map(v=>`<tr><td>${esc(v.no)}</td><td>${new Date(v.date).toLocaleString()}</td><td>${esc(v.cust)}</td><td class="n">${v.payment?"Payment":m(v.total)}</td><td class="n">${m(v.paid)}</td><td class="n">${m(v.due)}</td></tr>`).join("")||`<tr><td colspan=6 class="mu">No bills</td></tr>`}</table></div>`:""}`}
+async function showRepMap(){let ov=document.getElementById("repmap");if(!ov){ov=document.createElement("div");ov.id="repmap";ov.style.cssText="position:fixed;inset:0;z-index:40;background:#fff;display:flex;flex-direction:column";document.body.appendChild(ov)}
+ if(repsC===null)loadReps();rmDate=rpf;const R=repsC||[];
+ ov.innerHTML=`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 10px;background:#123a36;color:#fff"><b>Reps on map</b><input type="date" id="rmd" value="${rmDate}" onchange="rmDate=this.value;drawRepMap()"><select id="rmr" onchange="rmRep=this.value;drawRepMap()"><option value="">All reps</option>${R.map(r=>`<option value="${esc(r.u)}" ${rmRep==r.u?"selected":""}>${esc(r.n)}</option>`).join("")}</select><button class="b s q" onclick="drawRepMap(true)">Refresh</button><span style="font-size:12px;opacity:.85">Updates by itself every minute</span><button class="b s g" onclick="closeRepMap()" style="margin-left:auto">Close</button></div>
+ <div id="repmapdiv" style="flex:1;min-height:200px;background:#e8eeed"></div><div id="repfoot" style="font-size:13px;padding:6px 10px;max-height:20vh;overflow:auto"></div>`;
+ try{await loadLeaflet()}catch(e){document.getElementById("repmapdiv").innerHTML=`<p style="padding:20px">${esc(e.message)}</p>`;return}
+ drawRepMap();clearInterval(rmT);rmT=setInterval(()=>{if(document.getElementById("repmap")&&rmDate==ld(new Date()))drawRepMap(true)},60000)}
+function closeRepMap(){clearInterval(rmT);try{if(LM2)LM2.remove()}catch(e){}LM2=null;const o=document.getElementById("repmap");if(o)o.remove()}
+async function drawRepMap(keep){const div=document.getElementById("repmapdiv");if(!div||!window.L)return;const foot=document.getElementById("repfoot");
+ let rows;try{const a=new Date(rmDate+"T00:00:00"),b=new Date(a.getTime()+864e5);rows=(await call({op:"locGet",from:a.toISOString(),to:b.toISOString()})).rows}catch(e){foot.textContent=e.message;return}
+ if(!document.getElementById("repmapdiv"))return;
+ const view=keep&&LM2?[LM2.getCenter(),LM2.getZoom()]:null;if(LM2){try{LM2.remove()}catch(e){}LM2=null}div.innerHTML="";
+ LM2=L.map(div).setView([7.5,80.7],8);L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap contributors"}).addTo(LM2);
+ const shops=[];db.customers.forEach(c=>{const p=llOf(c);if(p){shops.push(p);L.circleMarker(p,{radius:4,color:"#64748b",weight:1,fillOpacity:.6}).addTo(LM2).bindTooltip(c.name)}});
+ const COL=["#2563eb","#dc2626","#16a34a","#9333ea","#ea580c","#0891b2","#be185d","#65a30d"],by={},all=[],info=[],tm=t=>new Date(t).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
+ rows.forEach(r=>{if(rmRep&&r.rep!=rmRep)return;(by[r.rep]=by[r.rep]||[]).push(r)});
+ Object.keys(by).sort().forEach((u,ix)=>{const pts=by[u],col=COL[ix%COL.length];let seg=[],last=null;const flush=()=>{if(seg.length>1)L.polyline(seg,{color:col,weight:4,opacity:.8}).addTo(LM2);seg=[]};
+  pts.forEach(r=>{const t=new Date(r.ts).getTime();if(last&&t-last>1800000)flush();seg.push([r.lat,r.lng]);last=t;all.push([r.lat,r.lng])});flush();
+  let n=0;pts.filter(r=>r.kind=="bill").forEach(r=>{n++;const v=db.invoices.find(x=>String(x.no)==r.ref&&x.rep==u);
+   L.marker([r.lat,r.lng],{icon:L.divIcon({className:"",iconSize:[26,26],iconAnchor:[13,13],html:`<div style="background:#fff;color:${col};border:3px solid ${col};border-radius:50%;width:26px;height:26px;line-height:20px;text-align:center;font-weight:800;font-size:12px">${n}</div>`})}).addTo(LM2).bindPopup(`<b>${esc(repName(u))}</b><br>${tm(r.ts)} - ${esc(r.ref)}${v?`<br>${esc(v.cust)}<br>${v.payment?"Payment "+m(v.paid):"Bill "+m(v.total)}`:""}`)});
+  const l=pts[pts.length-1],ago=Math.round((Date.now()-new Date(l.ts).getTime())/60000),agoT=ago<1?"just now":ago<90?ago+" min ago":Math.round(ago/60)+" h ago";
+  L.marker([l.lat,l.lng],{icon:L.divIcon({className:"",iconSize:[34,34],iconAnchor:[17,17],html:`<div style="background:${col};color:#fff;border:3px solid #fff;border-radius:50%;width:34px;height:34px;line-height:28px;text-align:center;font-weight:800;box-shadow:0 0 0 3px ${col}66,0 2px 6px rgba(0,0,0,.5)">${esc(repName(u).slice(0,1).toUpperCase())}</div>`})}).addTo(LM2).bindPopup(`<b>${esc(repName(u))}</b><br>Last seen ${tm(l.ts)} (${agoT})`);
+  info.push(`<span style="color:${col};font-weight:700">&#9679; ${esc(repName(u))}</span> last seen ${tm(l.ts)} (${agoT}), ${n} bill/payment point(s)`)});
+ if(view)LM2.setView(view[0],view[1]);else if(all.length)LM2.fitBounds(all,{padding:[30,30],maxZoom:16});else if(shops.length)LM2.fitBounds(shops,{padding:[30,30],maxZoom:13});
+ foot.innerHTML=info.join("<br>")||"No location points for this day yet. A rep is shown only while the app is open on their phone."}
+
 setInterval(()=>syncNow(),60000);addEventListener("online",()=>syncNow(1));addEventListener("focus",()=>syncNow());
 {let ch=0;db.invoices.forEach(v=>{if(!v.id){v.id=uid();ch=1}});if(ch)persist()}
 if(au)syncNow(1);
-render();
+render();if(REP&&!locked)gpsStart();
 </script></body></html>
