@@ -6,7 +6,7 @@ if(navigator.serviceWorker)navigator.serviceWorker.getRegistrations().then(funct
 if(window.caches)caches.keys().then(function(ks){ks.forEach(function(k){caches.delete(k)})}).catch(function(){});
 if(had&&!sessionStorage.getItem("pos_sw")){sessionStorage.setItem("pos_sw","1");setTimeout(function(){location.reload()},400)}}catch(e){}})();</script>
 <script>/* auto-update: every visit asks the server for the newest file; if it is a newer build, reload it */
-(function(){var BUILD="2026-12-19-reps";window.POS_BUILD=BUILD;
+(function(){var BUILD="2026-12-19-photo";window.POS_BUILD=BUILD;
 if(!/^https?:/.test(location.protocol))return;
 fetch(location.pathname+"?_="+Date.now(),{cache:"no-store"}).then(function(r){return r.text()}).then(function(t){
  var m=/var BUILD="([^"]+)"/.exec(t);if(!m||m[1]===BUILD)return;
@@ -32,6 +32,7 @@ fetch(location.pathname+"?_="+Date.now(),{cache:"no-store"}).then(function(r){re
 .cl{display:block;margin-top:8px;cursor:pointer;color:#8fb3b0;font-size:12px}.mainw{flex:1;min-width:0}.top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;padding:20px 24px 4px}
 .top h2{margin:0;font-size:24px;font-weight:700;letter-spacing:-.3px;color:var(--ink)}
 main{padding:12px 24px 32px;max-width:1280px}
+.shimg{display:inline-block;vertical-align:middle;margin-right:8px;border-radius:8px;background:#dfe8e6 center/cover no-repeat;color:#5b7370;font-weight:700;text-align:center;cursor:pointer;flex:none;overflow:hidden}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:16px;margin-bottom:16px}
 .grid{display:grid;grid-template-columns:1.15fr 1fr;gap:16px;align-items:start}@media(max-width:1000px){.grid{grid-template-columns:1fr}}
 .grid>.card:last-child{border-top:6px solid var(--am);position:sticky;top:12px;box-shadow:0 18px 32px -22px rgba(15,52,51,.55)}
@@ -75,7 +76,7 @@ function norm(d){if(!d||typeof d!="object"||Array.isArray(d))d={};
  for(const k of["products","customers","invoices","expenses","grn"])if(!Array.isArray(d[k]))d[k]=[];
  for(const k of["seq","pid","cid","pseq"])d[k]=+d[k]>0?+d[k]:1;
  if(!d.snap||typeof d.snap!="object")d.snap={};
- if(!d.pend||typeof d.pend!="object")d.pend={};if(!Array.isArray(d.pend.inv))d.pend.inv=[];if(!Array.isArray(d.pend.cust))d.pend.cust=[];if(!Array.isArray(d.locq))d.locq=[];
+ if(!d.pend||typeof d.pend!="object")d.pend={};if(!Array.isArray(d.pend.inv))d.pend.inv=[];if(!Array.isArray(d.pend.cust))d.pend.cust=[];if(!Array.isArray(d.locq))d.locq=[];if(!d.pph||typeof d.pph!="object"||Array.isArray(d.pph))d.pph={};
  d.settings=Object.assign({},SDEF,d.settings&&typeof d.settings=="object"?d.settings:{});
  d.invoices.forEach(v=>{if(!Array.isArray(v.items))v.items=[]});return d}
 function fixSeq(){const mx=db.invoices.reduce((a,v)=>/^\d+$/.test(v.no)?Math.max(a,+v.no):a,0),mp=db.invoices.reduce((a,v)=>{const k=/^PAY(\d+)$/.exec(String(v.no));return k?Math.max(a,+k[1]):a},0);db.seq=Math.max(db.seq,mx+1);db.pseq=Math.max(db.pseq,mp+1)}
@@ -142,7 +143,7 @@ function nav(){if(locked)return;
  +tabsNow().map(t=>`<button class="${tab==t[0]?"on":""}" onclick="tab='${t[0]}';render()"><svg viewBox="0 0 24 24">${ic[t[0]]}</svg>${t[1]}</button>`).join("")
  +`<div class="today">${REP?"":`<span>Today’s sales</span><b>${m(ts)}</b>`}<span class="cl" onclick="tab='settings';render()">${cloudTxt()}</span><span class="cl" onclick="lock()">Lock</span></div>`;
  $("#top").innerHTML=`<h2>${(tabsNow().find(t=>t[0]==tab)||tabs[0])[1]}</h2><span class="mu">${new Date().toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</span>${REP?gpsChip():""}`}
-function render(){if(locked){if(!document.getElementById("lk"))showLock();return}const V=REP?{sale:vSale,customers:vCustRep,invoices:vBillsRep,settings:vSetRep}:{sale:vSale,products:vProd,grn:vGrn,customers:vCust,invoices:vInv,reports:vRep,expenses:vExp,reps:vReps,settings:vSet};if(!V[tab]||(tab=="reps"&&!au))tab="sale";nav();$("#app").innerHTML=V[tab]()}
+function render(){if(locked){if(!document.getElementById("lk"))showLock();return}const V=REP?{sale:vSale,customers:vCustRep,invoices:vBillsRep,settings:vSetRep}:{sale:vSale,products:vProd,grn:vGrn,customers:vCust,invoices:vInv,reports:vRep,expenses:vExp,reps:vReps,settings:vSet};if(!V[tab]||(tab=="reps"&&!au))tab="sale";nav();$("#app").innerHTML=V[tab]();phScan()}
 
 /* SALE */
 let ret=0,rets=[],so="",pm="cash",chq="",cob=0;
@@ -470,11 +471,11 @@ const routeNames=()=>{const m=new Map();db.customers.forEach(c=>{const k=rkey(c.
 const routeList=r=>db.customers.filter(c=>rkey(c.route)==rkey(r)).sort((a,b)=>(a.rno||9999)-(b.rno||9999)||String(a.name).localeCompare(b.name));
 function vCust(){if(rtf&&!routeList(rtf).length)rtf="";
  const R=routeNames(),rows=rtf?routeList(rtf):db.customers,withLoc=rows.filter(c=>pt(c.loc)).length;
- return `<div class="card"><div class="row"><input id="cn" placeholder="Shop / customer name" style="flex:1 1 100%"><input id="cp" placeholder="Phone"><input id="ca" placeholder="Address" style="flex:1 1 100%"><input id="ct" placeholder="TIN"><input id="cl" placeholder="Place of supply"><input id="cr" list="rts" placeholder="Route" style="width:150px"><input id="co" type="number" min="0" placeholder="Stop no." style="width:90px"><datalist id="rts">${R.map(x=>`<option value="${esc(x)}">`).join("")}</datalist><input id="cg" placeholder="Location (map link / lat,lng)" style="flex:1;min-width:200px"><button class="b s q" onclick="gps('cg')">Use my GPS</button><button class="b" onclick="addCust()">Add customer</button></div>
+ return `<div class="card"><div class="row"><input id="cn" placeholder="Shop / customer name" style="flex:1 1 100%"><input id="cp" placeholder="Phone"><input id="ca" placeholder="Address" style="flex:1 1 100%"><input id="ct" placeholder="TIN"><input id="cl" placeholder="Place of supply"><input id="cr" list="rts" placeholder="Route" style="width:150px"><input id="co" type="number" min="0" placeholder="Stop no." style="width:90px"><label class="mu" style="flex:1 1 100%">Shop photo (optional) <input id="cph" type="file" accept="image/*" style="width:auto;min-width:0"></label><datalist id="rts">${R.map(x=>`<option value="${esc(x)}">`).join("")}</datalist><input id="cg" placeholder="Location (map link / lat,lng)" style="flex:1;min-width:200px"><button class="b s q" onclick="gps('cg')">Use my GPS</button><button class="b" onclick="addCust()">Add customer</button></div>
  <div class="row"><span class="mu">Route</span><select onchange="rtf=this.value;render()"><option value="">All customers</option>${R.map(x=>`<option value="${esc(x)}" ${rkey(x)==rkey(rtf)?"selected":""}>${esc(x)} (${routeList(x).length})</option>`).join("")}</select><button class="b q s" onclick="showMap(rtf)">Shops on map${rtf?" (this route)":""}</button><button class="b q s" onclick="balSms()">Balance SMS${rtf?" (this route)":""}</button>${rtf?`<button class="b g s" onclick="routeDir()">Directions for this route</button><span class="mu">${rows.length} shops, ${withLoc} with a location</span>`:""}</div>
  <table><tr><th>Name</th><th>Phone</th><th>Place</th><th>Route</th><th class="n">Outstanding</th><th></th></tr>
- ${rows.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.phone)}</td><td>${esc(c.place||c.address)}</td><td>${esc(c.route||"")}${c.rno?` <span class="tag">#${c.rno}</span>`:""}</td><td class="n ${c.balance>0?"low":""}">${m(c.balance)}</td><td><button class="b g s" onclick="recvPay(${c.id})">Receive payment</button> <button class="b s" onclick="stmt(${c.id})">Statement</button> ${c.balance>0&&smsNum(c.phone)?`<button class="b s q" onclick="balWa(${c.id})">WhatsApp</button> <button class="b s q" onclick="balSms(${c.id})">SMS</button> `:""}${c.loc?`<button class="b s" onclick="openMap(${c.id})">Map</button> `:""}<button class="b q s" onclick="editCust(${c.id})">Edit</button> <button class="b r s" onclick="delCust(${c.id})">Del</button></td></tr>`).join("")}</table></div>`}
-function addCust(){const n=$("#cn").value.trim();if(!n)return alert("Enter name");db.customers.push({id:uid(),name:n,phone:$("#cp").value.trim(),address:$("#ca").value.trim(),tin:$("#ct").value.trim(),place:$("#cl").value.trim(),loc:$("#cg").value.trim(),route:$("#cr").value.trim(),rno:Math.max(0,+$("#co").value||0),balance:0});save();render()}
+ ${rows.map(c=>`<tr><td>${shopImg(c)}${esc(c.name)}</td><td>${esc(c.phone)}</td><td>${esc(c.place||c.address)}</td><td>${esc(c.route||"")}${c.rno?` <span class="tag">#${c.rno}</span>`:""}</td><td class="n ${c.balance>0?"low":""}">${m(c.balance)}</td><td><button class="b g s" onclick="recvPay(${c.id})">Receive payment</button> <button class="b s" onclick="stmt(${c.id})">Statement</button> ${c.balance>0&&smsNum(c.phone)?`<button class="b s q" onclick="balWa(${c.id})">WhatsApp</button> <button class="b s q" onclick="balSms(${c.id})">SMS</button> `:""}${c.loc?`<button class="b s" onclick="openMap(${c.id})">Map</button> `:""}<button class="b q s" onclick="editCust(${c.id})">Edit</button> <button class="b r s" onclick="delCust(${c.id})">Del</button></td></tr>`).join("")}</table></div>`}
+function addCust(){const n=$("#cn").value.trim();if(!n)return alert("Enter name");const nid=uid(),phf=$("#cph")&&$("#cph").files[0];db.customers.push({id:nid,name:n,phone:$("#cp").value.trim(),address:$("#ca").value.trim(),tin:$("#ct").value.trim(),place:$("#cl").value.trim(),loc:$("#cg").value.trim(),route:$("#cr").value.trim(),rno:Math.max(0,+$("#co").value||0),balance:0});if(phf)setShopPhotoFile(nid,phf);save();render()}
 function recvPay(id){const c=db.customers.find(x=>x.id==id);if(!(c.balance>0))return alert(c.name+" has no outstanding balance.");
  const v=rnd(+prompt(`${c.name} owes ${m(c.balance)}. Amount received:`));if(!(v>0))return;
  if(v>c.balance+0.004)return alert(`That is more than the outstanding balance (${m(c.balance)}). Enter ${m(c.balance)} or less.`);
@@ -617,11 +618,11 @@ async function showMap(r){mapR=r||"";let ov=document.getElementById("mapov");if(
  try{await loadLeaflet()}catch(e){document.getElementById("mapdiv").innerHTML=`<p style="padding:20px">${esc(e.message)}</p>`;return}
  drawMap()}
 function closeMapOv(){try{if(LM)LM.remove()}catch(e){}LM=null;const o=document.getElementById("mapov");if(o)o.remove()}
-function popHtml(c,i,num){const p=llOf(c);return`<b>${num?i+". ":""}${esc(c.name)}</b><br>${esc(c.phone||"")}${c.phone?"<br>":""}Outstanding: <b>${m(c.balance)}</b>${c.route?`<br><span class="mu">Route: ${esc(c.route)}</span>`:""}
+function popHtml(c,i,num){const p=llOf(c);return`${shopImg(c,44)}<b>${num?i+". ":""}${esc(c.name)}</b><br>${esc(c.phone||"")}${c.phone?"<br>":""}Outstanding: <b>${m(c.balance)}</b>${c.route?`<br><span class="mu">Route: ${esc(c.route)}</span>`:""}
  <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap"><button class="b s" onclick="custBills(${c.id})">Bills</button><button class="b s q" onclick="stmt(${c.id})">Statement</button><a class="b s g" style="text-decoration:none" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${p[0]},${p[1]}">Navigate</a></div>`}
 async function drawMap(){const div=document.getElementById("mapdiv");if(!div||!window.L)return;const tk=drawMap.t=(drawMap.t||0)+1;
  if(LM){try{LM.remove()}catch(e){}LM=null}div.innerHTML="";
- LM=L.map(div).setView([7.5,80.7],8);L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap contributors"}).addTo(LM);
+ LM=L.map(div).setView([7.5,80.7],8);if(LM.on)LM.on("popupopen",phScan);L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap contributors"}).addTo(LM);
  const list=(mapR?routeList(mapR):db.customers.slice()).filter(c=>!mapBal||c.balance>0),on=[],off=[];list.forEach(c=>{const p=llOf(c);p?on.push({c,p}):off.push(c)});const num=!!mapR;
  on.forEach((x,i)=>{const col=x.c.balance>0?"#c2410c":"#0f766e",ic=L.divIcon({className:"",iconSize:[28,28],iconAnchor:[14,14],html:`<div style="background:${col};color:#fff;border:2px solid #fff;border-radius:50%;width:28px;height:28px;line-height:24px;text-align:center;font-weight:700;font-size:12px;box-shadow:0 1px 4px rgba(0,0,0,.55)">${num?i+1:""}</div>`});
   L.marker(x.p,{icon:ic}).addTo(LM).bindPopup(popHtml(x.c,i+1,num))});
@@ -635,7 +636,7 @@ async function drawMap(){const div=document.getElementById("mapdiv");if(!div||!w
   if(foot&&tk==drawMap.t)foot.innerHTML+=`<br>Road route not available now, so the dotted line joins the shops in order.`}}
 function custBills(id,keep){const c=db.customers.find(x=>x.id==id);if(!c)return;if(!keep){cbf="";cbt=""}
  const L2=db.invoices.filter(v=>v.custId==id&&(!cbf||ld(v.date)>=cbf)&&(!cbt||ld(v.date)<=cbt)).sort((a,b)=>a.date<b.date?1:-1),ok2=L2.filter(v=>!v.voided&&!v.payment),tot=ok2.reduce((a,v)=>a+v.total,0),pay=L2.filter(v=>!v.voided&&v.payment).reduce((a,v)=>a+v.paid,0);
- openModal(`<b style="font-size:16px">${esc(c.name)}</b><div class="mu">${[c.phone?esc(c.phone):"",c.route?"route "+esc(c.route):""].filter(Boolean).join(" - ")}</div><div style="margin:6px 0 10px">Outstanding now: <b>${m(c.balance)}</b></div>
+ openModal(`<div style="display:flex;gap:10px;align-items:center;margin-bottom:6px">${shopImg(c,52)}<b style="font-size:16px">${esc(c.name)}</b></div><div class="mu">${[c.phone?esc(c.phone):"",c.route?"route "+esc(c.route):""].filter(Boolean).join(" - ")}</div><div style="margin:6px 0 10px">Outstanding now: <b>${m(c.balance)}</b></div>
  <div class="row"><span class="mu">From</span><input type="date" value="${cbf}" onchange="cbf=this.value;custBills(${id},1)"><span class="mu">To</span><input type="date" value="${cbt}" onchange="cbt=this.value;custBills(${id},1)"><button class="b s q" onclick="cbf=cbt='';custBills(${id},1)">All dates</button></div>
  <div style="max-height:48vh;overflow:auto"><table><tr><th>Date</th><th>Bill</th><th class="n">Total</th><th class="n">Paid</th><th class="n">Due</th><th></th></tr>
  ${L2.map(v=>`<tr class="${v.voided?"vd":""}"><td style="white-space:nowrap">${new Date(v.date).toLocaleDateString("en-GB")}</td><td>${v.payment?"Payment":esc(invNo(v))}${v.voided?' <span class="tag bad">VOID</span>':""}</td><td class="n">${v.payment?"-":m(v.total)}</td><td class="n">${m(v.paid)}</td><td class="n">${v.payment?"-":m(v.due)}</td><td>${v.voided||v.payment?"":`<button class="b s" onclick="printInv(byId('${v.id}'))">Print</button>`}</td></tr>`).join("")||`<tr><td colspan=6 class="mu">No bills in this date range.</td></tr>`}</table></div>
@@ -735,8 +736,8 @@ const SP={
   to:p=>({id:String(p.id),code:p.code||"",name:p.name,category:p.cat||"",price:p.price||0,cost:p.cost||0,rp:p.rp||0,stock:p.stock||0}),
   from:r=>({id:+r.id,code:r.code||"",name:r.name,cat:r.category||"",price:+r.price||0,cost:+r.cost||0,rp:+r.rp||0,stock:+r.stock||0})},
  customers:{ep:"customers",dl:["balance"],loc:()=>db.customers,set:a=>db.customers=a,
-  to:c=>({id:String(c.id),name:c.name,phone:c.phone||"",address:c.address||"",tin:c.tin||"",place:c.place||"",location:c.loc||"",route:c.route||"",route_order:c.rno||0,balance:c.balance||0}),
-  from:r=>({id:+r.id,name:r.name,phone:r.phone||"",address:r.address||"",tin:r.tin||"",place:r.place||"",loc:r.location||"",route:r.route||"",rno:+r.route_order||0,balance:+r.balance||0})},
+  to:c=>({id:String(c.id),name:c.name,phone:c.phone||"",address:c.address||"",tin:c.tin||"",place:c.place||"",location:c.loc||"",route:c.route||"",route_order:c.rno||0,balance:c.balance||0,photo:c.photo||""}),
+  from:r=>({id:+r.id,name:r.name,phone:r.phone||"",address:r.address||"",tin:r.tin||"",place:r.place||"",loc:r.location||"",route:r.route||"",rno:+r.route_order||0,balance:+r.balance||0,photo:r.photo||""})},
  invoices:{ep:"invoices",loc:()=>db.invoices,set:a=>db.invoices=a.sort((x,y)=>x.date<y.date?1:-1),nodel:1,
   fetch:async()=>{const [iv,it]=await Promise.all([getAll("invoices"),getAll("invoice_items")]),g={};it.forEach(i=>(g[i.invoice_id]=g[i.invoice_id]||[]).push(i));return iv.map(v=>({...v,items:g[v.id]||[]}))},
   push:async rows=>{await up("invoices",rows.map(({items,...r})=>r));await up("invoice_items",rows.flatMap(r=>r.items))},
@@ -771,7 +772,7 @@ async function syncNow(force){
  if(!au||syncing||(!force&&Date.now()-lastS<10000))return;
  syncing=true;lastS=Date.now();sst="Syncing…";nav();let changed=false,skip="";
  try{
-  SC=(await call({op:"allTables"})).tables;migrate();const snap=db.snap||{},ns={};
+  await phFlush();SC=(await call({op:"allTables"})).tables;migrate();const snap=db.snap||{},ns={};
   for(const [k,S] of Object.entries(SP)){try{
    const rem=(S.fetch?await S.fetch():await getAll(S.ep)).map(S.un||(x=>x)),nz=r=>st(S.from(r)),snp=snap[k]||{};
    const L=new Map(S.loc().map(x=>[String(x.id),x])),R=new Map(rem.map(x=>[String(S.from(x).id),x])),out=[],push=[],del=[],nsnap={};
@@ -814,9 +815,10 @@ async function repSync(force){
    await call({op:"repPush",invoices:invs.map(v=>SP.invoices.to(v)),customers:custs.map(c=>SP.customers.to(c)),locs});
    const sv=new Set(invs.map(v=>v.id)),sc=new Set(custs.map(c=>c.id));
    db.pend.inv=db.pend.inv.filter(i=>!sv.has(i));db.pend.cust=db.pend.cust.filter(i=>!sc.has(i));db.locq=db.locq.slice(locs.length);persist()}
+  await phFlush();
   const r=await call({op:"repPull"}),pend=new Set(db.pend.inv),keepC=db.customers.filter(c=>db.pend.cust.includes(c.id)),local=db.invoices.filter(v=>pend.has(v.id)),g={};
   r.invoice_items.forEach(i=>(g[i.invoice_id]=g[i.invoice_id]||[]).push(i));
-  db.products=r.products.map(SP.products.from);db.customers=r.customers.map(SP.customers.from);
+  db.products=r.products.map(SP.products.from);db.customers=r.customers.map(SP.customers.from);db.customers.forEach(c=>{if(db.pph[c.id])c.photo=db.pph[c.id].ts});
   keepC.forEach(c=>{if(!db.customers.some(x=>x.id==c.id))db.customers.push(c)});
   db.invoices=[...local,...r.invoices.map(v=>SP.invoices.from({...v,items:g[v.id]||[]})).filter(v=>!pend.has(v.id))].sort((a,b)=>a.date<b.date?1:-1);
   local.forEach(repEff);
@@ -844,13 +846,13 @@ function useGps(){if(!navigator.geolocation)return alert("This phone cannot give
 /* rep screens */
 let cq2="",rbf="today";
 function repCustRows(){const qq=cq2.toLowerCase(),rows=db.customers.filter(c=>!qq||(c.name+" "+(c.phone||"")+" "+(c.place||c.address||"")+" "+(c.route||"")).toLowerCase().includes(qq)).sort((a,b)=>String(a.route||"").localeCompare(String(b.route||""))||(a.rno||0)-(b.rno||0)||String(a.name).localeCompare(String(b.name)));
- return`<table><tr><th>Shop</th><th>Route</th><th class="n">Outstanding</th><th></th></tr>${rows.map(c=>`<tr><td>${esc(c.name)}<div class="mu">${esc(c.phone||"")}</div></td><td>${esc(c.route||"")}${c.rno?` <span class="tag">#${c.rno}</span>`:""}</td><td class="n ${c.balance>0?"low":""}">${m(c.balance)}</td><td><button class="b g s" onclick="recvPay(${c.id})">Receive payment</button> <button class="b s" onclick="custBills(${c.id})">Bills</button></td></tr>`).join("")||`<tr><td colspan=4 class="mu">No shops</td></tr>`}</table>`}
+ return`<table><tr><th>Shop</th><th>Route</th><th class="n">Outstanding</th><th></th></tr>${rows.map(c=>`<tr><td>${shopImg(c)}${esc(c.name)}<div class="mu">${esc(c.phone||"")}</div></td><td>${esc(c.route||"")}${c.rno?` <span class="tag">#${c.rno}</span>`:""}</td><td class="n ${c.balance>0?"low":""}">${m(c.balance)}</td><td><button class="b g s" onclick="recvPay(${c.id})">Receive payment</button> <button class="b s" onclick="custBills(${c.id})">Bills</button></td></tr>`).join("")||`<tr><td colspan=4 class="mu">No shops</td></tr>`}</table>`}
 function vCustRep(){const R=routeNames();
- return`<div class="card"><b>Add a new shop</b><div class="row" style="margin-top:8px"><input id="cn" placeholder="Shop name" style="flex:1 1 100%"><input id="cp" placeholder="Phone"><input id="ca" placeholder="Address" style="flex:1 1 100%"><input id="cr" list="rts" placeholder="Route"><datalist id="rts">${R.map(x=>`<option value="${esc(x)}">`).join("")}</datalist><input id="cg" placeholder="Location (lat,lng)"><button class="b q s" onclick="useGps()">Use my location</button><button class="b g" onclick="addShopRep()">Add shop</button></div></div>
+ return`<div class="card"><b>Add a new shop</b><div class="row" style="margin-top:8px"><input id="cn" placeholder="Shop name" style="flex:1 1 100%"><input id="cp" placeholder="Phone"><input id="ca" placeholder="Address" style="flex:1 1 100%"><input id="cr" list="rts" placeholder="Route"><datalist id="rts">${R.map(x=>`<option value="${esc(x)}">`).join("")}</datalist><input id="cg" placeholder="Location (lat,lng)"><label class="mu" style="flex:1 1 100%">Shop photo (optional) <input id="cph" type="file" accept="image/*" style="width:auto;min-width:0"></label><button class="b q s" onclick="useGps()">Use my location</button><button class="b g" onclick="addShopRep()">Add shop</button></div></div>
  <div class="card"><div class="row"><input id="cs" placeholder="Search shop / route" value="${esc(cq2)}" oninput="cq2=this.value;$('#cl').innerHTML=repCustRows()" style="flex:1"></div><div id="cl">${repCustRows()}</div></div>`}
 function addShopRep(){const g=id=>$("#"+id).value.trim(),n=g("cn");if(!n)return alert("Enter the shop name");
  if(db.customers.some(c=>rkey(c.name)==rkey(n))&&!confirm("A shop named "+n+" is already in the list. Add another one?"))return;
- const c={id:uid(),name:n,phone:g("cp"),address:g("ca"),tin:"",place:"",loc:g("cg"),route:g("cr"),rno:0,balance:0};db.customers.push(c);db.pend.cust.push(c.id);save();render()}
+ const c={id:uid(),name:n,phone:g("cp"),address:g("ca"),tin:"",place:"",loc:g("cg"),route:g("cr"),rno:0,balance:0};db.customers.push(c);db.pend.cust.push(c.id);const phf=$("#cph")&&$("#cph").files[0];if(phf)setShopPhotoFile(c.id,phf);save();render()}
 function vBillsRep(){const t0=new Date();t0.setHours(0,0,0,0);const from=rbf=="today"?t0.getTime():rbf=="yest"?t0.getTime()-864e5:rbf=="week"?t0.getTime()-6*864e5:0,to=rbf=="yest"?t0.getTime():Infinity,
  rows=db.invoices.filter(v=>{const t=new Date(v.date).getTime();return t>=from&&t<to}),pend=new Set(db.pend.inv),bt=(k,l)=>`<button class="b s ${rbf==k?"g":""}" onclick="rbf='${k}';render()">${l}</button>`;
  return`<div class="card"><div class="row">${bt("today","Today")}${bt("yest","Yesterday")}${bt("week","Last 7 days")}${bt("all","All")}</div>
@@ -909,6 +911,46 @@ async function drawRepMap(keep){const div=document.getElementById("repmapdiv");i
   info.push(`<span style="color:${col};font-weight:700">&#9679; ${esc(repName(u))}</span> last seen ${tm(l.ts)} (${agoT}), ${n} bill/payment point(s)`)});
  if(view)LM2.setView(view[0],view[1]);else if(all.length)LM2.fitBounds(all,{padding:[30,30],maxZoom:16});else if(shops.length)LM2.fitBounds(shops,{padding:[30,30],maxZoom:13});
  foot.innerHTML=info.join("<br>")||"No location points for this day yet. A rep is shown only while the app is open on their phone."}
+
+/* ================= SHOP PHOTOS (small pictures kept in the sheet, cached on the phone) ================= */
+const phMem=new Map();let phDBp=null,phBusy=false,phAgain=false,phFail=0,phFl=false;
+const phOpen=()=>phDBp||(phDBp=new Promise(res=>{try{const r=indexedDB.open("pos_photos",1);r.onupgradeneeded=()=>r.result.createObjectStore("p");r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}}));
+async function phGet(k){if(phMem.has(k))return phMem.get(k);const d=await phOpen();if(!d)return null;return new Promise(res=>{try{const q=d.transaction("p").objectStore("p").get(k);q.onsuccess=()=>{if(q.result)phMem.set(k,q.result);res(q.result||null)};q.onerror=()=>res(null)}catch(e){res(null)}})}
+async function phPut(k,v){phMem.set(k,v);const d=await phOpen();if(!d)return;try{d.transaction("p","readwrite").objectStore("p").put(v,k)}catch(e){}}
+const shopImg=(c,z=38)=>`<span class="shimg" data-ph="${c.id}" data-ts="${esc(c.photo||"")}" onclick="shopPhoto(${c.id})" style="width:${z}px;height:${z}px;line-height:${z}px;font-size:${Math.round(z*.42)}px">${esc(String(c.name||"?").trim().charAt(0).toUpperCase())}</span>`;
+async function phScan(){if(phBusy){phAgain=true;return}phBusy=true;
+ try{const els=[...document.querySelectorAll("[data-ph]")],need=new Map();
+  for(const e of els){const ts=e.dataset.ts;if(!ts)continue;const v=await phGet(e.dataset.ph+":"+ts+":t");if(v){e.style.backgroundImage=`url(${v})`;e.textContent=""}else{if(!need.has(e.dataset.ph))need.set(e.dataset.ph,[]);need.get(e.dataset.ph).push(e)}}
+  if(need.size&&au&&navigator.onLine&&Date.now()>phFail){const ids=[...need.keys()];
+   for(let i=0;i<ids.length;i+=25){const part=ids.slice(i,i+25),r=await call({op:"photoGet",ids:part,size:"thumb"});
+    for(const id of part){const x=r.photos&&r.photos[id];if(!x||!x.d)continue;await phPut(id+":"+x.ts+":t",x.d);(need.get(id)||[]).forEach(e=>{e.style.backgroundImage=`url(${x.d})`;e.textContent=""})}}}
+ }catch(e){phFail=Date.now()+60000}
+ phBusy=false;if(phAgain){phAgain=false;phScan()}}
+async function phLoad(file){if(window.createImageBitmap){try{return await createImageBitmap(file,{imageOrientation:"from-image"})}catch(e){}}
+ return new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(new Error("Cannot read that photo"));i.src=URL.createObjectURL(file)})}
+/* shrink so the picture fits one sheet cell (50,000 characters) */
+async function phMake(file){const im=await phLoad(file),W=im.width||im.naturalWidth,H=im.height||im.naturalHeight;
+ const draw=(w,h,sx,sy,sw,sh)=>{const c=document.createElement("canvas");c.width=w;c.height=h;const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,w,h);x.drawImage(im,sx,sy,sw,sh,0,0,w,h);return c};
+ let side=640,full="";
+ for(let t=0;t<10;t++){const k=Math.min(1,side/Math.max(W,H)),c=draw(Math.max(1,Math.round(W*k)),Math.max(1,Math.round(H*k)),0,0,W,H);for(const q of[.7,.6,.5,.4]){full=c.toDataURL("image/jpeg",q);if(full.length<=44000)break}if(full.length<=44000)break;side=Math.round(side*.85)}
+ if(full.length>44000)throw new Error("The photo could not be made small enough");
+ const m2=Math.min(W,H),tc=draw(96,96,(W-m2)/2,(H-m2)/2,m2,m2);let thumb="";for(const q of[.6,.5,.4,.3]){thumb=tc.toDataURL("image/jpeg",q);if(thumb.length<=8500)break}
+ return{full,thumb}}
+async function setShopPhotoFile(id,file){try{const{full,thumb}=await phMake(file),ts=String(Date.now()),c=db.customers.find(x=>x.id==id);if(!c)return;
+  db.pph[id]={ts,full,thumb};c.photo=ts;await phPut(id+":"+ts+":t",thumb);await phPut(id+":"+ts+":f",full);persist();
+  document.querySelectorAll(`[data-ph="${id}"]`).forEach(e=>{e.dataset.ts=ts;e.style.backgroundImage=`url(${thumb})`;e.textContent=""});
+  queueSync();phFlush()}catch(e){alert(e.message||"The photo could not be saved")}}
+async function phFlush(){if(!au||phFl||!Object.keys(db.pph).length)return;phFl=true;
+ try{for(const id of Object.keys(db.pph)){const p=db.pph[id];try{await call({op:"photoSet",id:String(id),ts:p.ts,full:p.full,thumb:p.thumb});delete db.pph[id];persist()}catch(e){if(/too big|Bad shop|not a JPEG/i.test(e.message)){delete db.pph[id];persist()}else break}}}finally{phFl=false}}
+async function shopPhoto(id){const c=db.customers.find(x=>x.id==id);if(!c)return;
+ openModal(`<b style="font-size:16px">${esc(c.name)}</b><div id="phbig" class="mu" style="margin:10px 0;min-height:80px;text-align:center">${c.photo?"Loading photo...":"No photo yet"}</div>
+ <div class="row"><button class="b g" onclick="this.nextElementSibling.click()">${c.photo?"Change photo":"Take / choose photo"}</button><input type="file" accept="image/*" style="display:none" onchange="phPicked(${id},this)">${c.photo&&!REP?`<button class="b r" onclick="phRemove(${id})">Remove photo</button>`:""}<button class="b q" onclick="closeModal()">Close</button></div>`,460);
+ if(!c.photo)return;let v=await phGet(id+":"+c.photo+":f");
+ if(!v&&au&&navigator.onLine){try{const r=await call({op:"photoGet",ids:[String(id)],size:"full"}),x=r.photos[id];if(x&&x.d){v=x.d;await phPut(id+":"+x.ts+":f",v)}}catch(e){}}
+ const el=document.getElementById("phbig");if(el)el.innerHTML=v?`<img src="${v}" style="max-width:100%;max-height:60vh;border-radius:10px">`:"The photo is not on this phone yet. Connect to the internet and open it again."}
+function phPicked(id,inp){const f=inp.files&&inp.files[0];if(!f)return;closeModal();setShopPhotoFile(id,f).then(()=>shopPhoto(id))}
+async function phRemove(id){if(!confirm("Remove this photo?"))return;const c=db.customers.find(x=>x.id==id);if(!c)return;c.photo="";delete db.pph[id];try{if(au)await call({op:"photoDel",id:String(id)})}catch(e){alert(e.message)}save();closeModal();render()}
+{const _om=openModal;openModal=function(h,w){_om(h,w);phScan()}}
 
 setInterval(()=>syncNow(),60000);addEventListener("online",()=>syncNow(1));addEventListener("focus",()=>syncNow());
 {let ch=0;db.invoices.forEach(v=>{if(!v.id){v.id=uid();ch=1}});if(ch)persist()}
