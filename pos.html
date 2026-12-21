@@ -6,7 +6,7 @@ if(navigator.serviceWorker)navigator.serviceWorker.getRegistrations().then(funct
 if(window.caches)caches.keys().then(function(ks){ks.forEach(function(k){caches.delete(k)})}).catch(function(){});
 if(had&&!sessionStorage.getItem("pos_sw")){sessionStorage.setItem("pos_sw","1");setTimeout(function(){location.reload()},400)}}catch(e){}})();</script>
 <script>/* auto-update: every visit asks the server for the newest file; if it is a newer build, reload it */
-(function(){var BUILD="2026-12-21-theme";window.POS_BUILD=BUILD;
+(function(){var BUILD="2026-12-21-btfix";window.POS_BUILD=BUILD;
 if(!/^https?:/.test(location.protocol))return;
 fetch(location.pathname+"?_="+Date.now(),{cache:"no-store"}).then(function(r){return r.text()}).then(function(t){
  var m=/var BUILD="([^"]+)"/.exec(t);if(!m||m[1]===BUILD)return;
@@ -297,7 +297,7 @@ function waCard(){const S=db.settings,ta=(id,v)=>`<textarea id="${id}" rows="6" 
  <p class="mu">You can use: {shop} {name} {no} {date} {items} {total} {paid} {due} {bal}. *text* makes bold letters in WhatsApp.</p><div class="row"><button class="b g" onclick="saveWa()">Save</button><button class="b q" onclick="db.settings.waInv=db.settings.waBal='';save();render()">Back to the standard text</button></div></div>`}
 function saveWa(){Object.assign(db.settings,{waInv:$("#wti").value.trim(),waBal:$("#wtb").value.trim()});save();toast("Saved")}
 /* ---------- printing: paper size + Bluetooth (per device) ---------- */
-const prCfg=()=>{let o={};try{o=JSON.parse(localStorage.getItem("pos_print"))||{}}catch(e){}return{paper:["a4","a5","r80","r58"].includes(o.paper)?o.paper:"a4",mode:["browser","bt","rawbt","app"].includes(o.mode)?o.mode:"browser"}};
+const prCfg=()=>{let o={};try{o=JSON.parse(localStorage.getItem("pos_print"))||{}}catch(e){}return{paper:["a4","a5","r80","r58"].includes(o.paper)?o.paper:"a4",mode:(/WPOSApp/.test(navigator.userAgent)&&o.mode=="bt")?"app":["browser","bt","rawbt","app"].includes(o.mode)?o.mode:"browser"}};
 function prSet(k,v){const o=prCfg();o[k]=v;try{localStorage.setItem("pos_print",JSON.stringify(o))}catch(e){}render()}
 const prCols=()=>prCfg().paper=="r58"?32:48;
 const invNo=inv=>/^\d+$/.test(inv.no)?(db.settings.prefix||"")+String(inv.no).padStart(5,"0"):String(inv.no);
